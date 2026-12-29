@@ -87,9 +87,9 @@ Terms of use
 
 Contents of the folders
 
-- "source": Source code of the app.
-- "配布する文書": Documents distributed together with the app.
-- "tools": Tools for creating and checking the zip file to distribute.
+- "source" folder: Source code of the app.
+- "配布する文書" folder: Documents distributed together with the app.
+- "tools" folder: Tools for creating and checking the zip file to distribute.
 
 - In the "source" folder, README.md, AGENTS.md, and the .github folder are the files of the original app as they are.
 
