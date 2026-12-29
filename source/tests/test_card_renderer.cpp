@@ -370,12 +370,11 @@ static void test_attribution_tags() {
     std::cout << "  -> All 4 attribution tags rendered successfully PASSED.\n";
 }
 
-// Test 5: Redaction 4-Way Permutation Matrix
+// Test 5: Redaction 4-Way Permutation Matrix (shared helpers only: the image itself never hides names in this edition)
 static void test_redaction_permutations() {
     std::cout << "[TEST 5] Testing 4-way redaction matrix...\n";
     bool flags[2] = { false, true };
 
-    std::vector<uint8_t> unredacted_png;
     for (bool red : flags) {
         for (bool attr_red : flags) {
             auto report = create_dummy_report();
@@ -402,15 +401,8 @@ static void test_redaction_permutations() {
             STUTTO_ASSERT(sanitized.find("8765") == std::string::npos);
             STUTTO_ASSERT(sanitized.find("REDACTED") != std::string::npos);
 
-            // 3. Render card PNG for permutation and confirm redaction changes rendered output
-            auto bytes = CardRenderer::render_card_to_png_bytes(report);
-            STUTTO_ASSERT(!bytes.empty());
-            if (!red && !attr_red) {
-                unredacted_png = bytes;
-            } else if (!unredacted_png.empty()) {
-                STUTTO_ASSERT(bytes != unredacted_png);
-            }
-            STUTTO_ASSERT(!bytes.empty());
+            // 3. Render card PNG for permutation
+            STUTTO_ASSERT(!CardRenderer::render_card_to_png_bytes(report).empty());
         }
     }
 
@@ -1515,9 +1507,7 @@ static void test_card_renderer_redacts_non_sys_summary() {
     STUTTO_ASSERT(scrubbed.find("hal.dll") == std::string::npos);
     STUTTO_ASSERT(scrubbed.find("module_REDACTED") != std::string::npos);
 
-    CardRenderOptions opts{};
-    opts.redact = true;
-    auto bytes = CardRenderer::render_card_to_png_bytes(rep, opts);
+    auto bytes = CardRenderer::render_card_to_png_bytes(rep);
     STUTTO_ASSERT(!bytes.empty());
     std::cout << "  -> CardRenderer non-.sys summary redaction PASSED.\n";
 }

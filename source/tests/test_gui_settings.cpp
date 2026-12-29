@@ -348,7 +348,6 @@ static void test_full_settings_roundtrip_auto() {
     cfg_in.mem_alloc_threshold_mb = 32;
     cfg_in.mem_trim_threshold_mb = 8;
     cfg_in.mem_physical_latency_us = 2000;
-    cfg_in.redact = true;
     cfg_in.output_dir = L"C:\\StuttometerLogs";
     cfg_in.frame_trigger_mode = FrameTriggerMode::DYNAMIC_ONLY;
     cfg_in.pacing_profile = PacingProfile::HIGH_REFRESH;
@@ -400,7 +399,6 @@ static void test_full_settings_roundtrip_auto() {
     STUTTO_ASSERT(cfg_out.mem_alloc_threshold_mb == cfg_in.mem_alloc_threshold_mb);
     STUTTO_ASSERT(cfg_out.mem_trim_threshold_mb == cfg_in.mem_trim_threshold_mb);
     STUTTO_ASSERT(cfg_out.mem_physical_latency_us == cfg_in.mem_physical_latency_us);
-    STUTTO_ASSERT(cfg_out.redact == cfg_in.redact);
     STUTTO_ASSERT(cfg_out.output_dir == cfg_in.output_dir);
     STUTTO_ASSERT(cfg_out.frame_trigger_mode == cfg_in.frame_trigger_mode);
     STUTTO_ASSERT(cfg_out.pacing_profile == cfg_in.pacing_profile);
@@ -439,7 +437,6 @@ static void test_full_settings_roundtrip_manual() {
     cfg_in.mem_alloc_threshold_mb = 64;
     cfg_in.mem_trim_threshold_mb = 16;
     cfg_in.mem_physical_latency_us = 5000;
-    cfg_in.redact = false;
     cfg_in.output_dir = L"D:\\Captures";
     cfg_in.frame_trigger_mode = FrameTriggerMode::STATIC_ONLY;
     cfg_in.pacing_profile = PacingProfile::CONSERVATIVE;
@@ -492,7 +489,6 @@ static void test_full_settings_roundtrip_manual() {
     STUTTO_ASSERT(cfg_out.mem_alloc_threshold_mb == cfg_in.mem_alloc_threshold_mb);
     STUTTO_ASSERT(cfg_out.mem_trim_threshold_mb == cfg_in.mem_trim_threshold_mb);
     STUTTO_ASSERT(cfg_out.mem_physical_latency_us == cfg_in.mem_physical_latency_us);
-    STUTTO_ASSERT(cfg_out.redact == cfg_in.redact);
     STUTTO_ASSERT(cfg_out.output_dir == cfg_in.output_dir);
     STUTTO_ASSERT(cfg_out.frame_trigger_mode == cfg_in.frame_trigger_mode);
     STUTTO_ASSERT(cfg_out.pacing_profile == cfg_in.pacing_profile);
@@ -1081,9 +1077,27 @@ static void test_phase6_gui_config_hardening() {
     std::cout << "  -> PASSED\n";
 }
 
+// (日本語版で足した検査) 名前と場所を隠す設定は、もう無い。前の設定ファイルに残っていても読まず、次に書く時に無くなる
+static void test_removed_redaction_setting() {
+    std::cout << "[TEST] 19. The removed redaction setting in an old settings file is ignored...\n";
+    for (const bool old_value : { true, false }) {
+        GuiConfig before, after;
+        uint32_t vk = 0, mods = 0;
+        bool sounds = false, advanced = false;
+        std::string last, browsed;
+        nlohmann::json file = serialize_gui_settings_to_json(before, 0, 0, false);
+        STUTTO_ASSERT(!file.contains("enable_pii_redaction"));
+        file["enable_pii_redaction"] = old_value;
+        deserialize_gui_settings_from_json(file, after, vk, mods, sounds, advanced, last, browsed);
+        STUTTO_ASSERT(after == before);
+        STUTTO_ASSERT(!serialize_gui_settings_to_json(after, vk, mods, sounds).contains("enable_pii_redaction"));
+    }
+    std::cout << "  -> PASSED\n";
+}
+
 int main() {
     std::cout << "========================================\n";
-    std::cout << "Running test_gui_settings (18 scenarios)\n";
+    std::cout << "Running test_gui_settings (19 scenarios)\n";
     std::cout << "========================================\n";
 
     try {
@@ -1105,11 +1119,12 @@ int main() {
         test_custom_preset_preserves_severity_and_vblanks();
         test_v2_non_balanced_presets_preserve_without_judder_alt();
         test_phase6_gui_config_hardening();
+        test_removed_redaction_setting();
     } catch (const std::exception& e) {
         std::cerr << "Test failed with exception: " << e.what() << "\n";
         return 1;
     }
 
-    std::cout << "All 18 GUI settings test scenarios PASSED!\n";
+    std::cout << "All 19 GUI settings test scenarios PASSED!\n";
     return 0;
 }

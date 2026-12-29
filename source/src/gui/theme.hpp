@@ -87,6 +87,7 @@ inline constexpr COLORREF COLOR_ATTR_GAME_ENGINE         = RGB(168, 122, 60);  /
 inline constexpr COLORREF COLOR_ATTR_EXTERNAL_CONTENTION = RGB(168, 90, 74);   // #A85A4A (brick/rust ~12° hue, distinct from DANGER #EF4444)
 inline constexpr COLORREF COLOR_ATTR_DWM_COMPOSITION     = RGB(154, 100, 205); // #9a64cd
 inline constexpr COLORREF COLOR_ATTR_UNKNOWN             = RGB(105, 115, 130); // #697382
+inline constexpr COLORREF COLOR_ATTR_NETWORK             = RGB(52, 118, 178);  // #3476b2 日本語版で足した物
 
 // Centralized Severity Palette
 inline constexpr COLORREF COLOR_SEV_NORMAL               = RGB(241, 245, 249); // #f1f5f9
@@ -98,20 +99,12 @@ inline constexpr COLORREF COLOR_SEV_DANGER               = RGB(239, 68, 68);   /
         case AttributionTag::GAME_ENGINE:         return COLOR_ATTR_GAME_ENGINE;
         case AttributionTag::DWM_COMPOSITION:     return COLOR_ATTR_DWM_COMPOSITION;
         case AttributionTag::EXTERNAL_CONTENTION: return COLOR_ATTR_EXTERNAL_CONTENTION;
+        case AttributionTag::NETWORK:             return COLOR_ATTR_NETWORK;
         case AttributionTag::UNKNOWN:
         default:                                  return COLOR_ATTR_UNKNOWN;
     }
 }
 
-[[nodiscard]] inline const wchar_t* attribution_display_label(AttributionTag tag) noexcept {
-    switch (tag) {
-        case AttributionTag::GAME_ENGINE:         return L"GAME ENGINE";
-        case AttributionTag::DWM_COMPOSITION:     return L"DWM COMPOSITION";
-        case AttributionTag::EXTERNAL_CONTENTION: return L"EXTERNAL CONTENTION";
-        case AttributionTag::UNKNOWN:
-        default:                                  return L"UNKNOWN";
-    }
-}
 
 [[nodiscard]] inline constexpr COLORREF get_severity_color(MetricSeverity sev) noexcept {
     switch (sev) {
@@ -177,6 +170,9 @@ struct GdiThemeCache {
     HBRUSH br_btn_quick{nullptr};
     HBRUSH br_btn_quick_hover{nullptr};
     HBRUSH br_btn_quick_pressed{nullptr};
+    HBRUSH br_btn_blue{nullptr};
+    HBRUSH br_btn_blue_hover{nullptr};
+    HBRUSH br_btn_blue_pressed{nullptr};
     HBRUSH br_btn_disabled{nullptr};
 
     // Cached Severity Brushes
@@ -208,6 +204,9 @@ struct GdiThemeCache {
     HPEN pen_btn_quick{nullptr};
     HPEN pen_btn_quick_hover{nullptr};
     HPEN pen_btn_quick_pressed{nullptr};
+    HPEN pen_btn_blue{nullptr};
+    HPEN pen_btn_blue_hover{nullptr};
+    HPEN pen_btn_blue_pressed{nullptr};
     HPEN pen_btn_disabled{nullptr};
 
     void init();

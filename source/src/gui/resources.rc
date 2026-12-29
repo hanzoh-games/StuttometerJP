@@ -1,3 +1,4 @@
+#pragma code_page(65001)
 #include <windows.h>
 #include "resource.h"
 #include "stuttometer/version.hpp"
@@ -15,20 +16,20 @@ FILESUBTYPE     VFT2_UNKNOWN
 BEGIN
     BLOCK "StringFileInfo"
     BEGIN
-        BLOCK "040904b0"
+        BLOCK "041104b0"
         BEGIN
-            VALUE "CompanyName",      "Stuttometer Project"
-            VALUE "FileDescription",  "Stuttometer Real-Time ETW Diagnostic Utility GUI"
+            VALUE "CompanyName",      "Hanzoh Games"
+            VALUE "FileDescription",  "Stuttometer（勝手に！）日本語版"
             VALUE "FileVersion",      STUTTOMETER_VERSION_QUAD_STRING
             VALUE "InternalName",     "stuttometer_gui"
-            VALUE "LegalCopyright",   "Open Source"
-            VALUE "OriginalFilename", "stuttometer_gui.exe"
-            VALUE "ProductName",      "Stuttometer"
-            VALUE "ProductVersion",   STUTTOMETER_VERSION_QUAD_STRING
+            VALUE "LegalCopyright",   "GPL-3.0 / Copyright (C) 2026 xdr0p (Stuttometer) / 改変者: Hanzoh Games"
+            VALUE "OriginalFilename", "Stuttometer.exe"
+            VALUE "ProductName",      "Stuttometer（勝手に！）日本語版"
+            VALUE "ProductVersion",   STUTTOMETER_EDITION_VERSION_STRING " (Stuttometer " STUTTOMETER_VERSION_STRING ")"
         END
     END
     BLOCK "VarFileInfo"
     BEGIN
-        VALUE "Translation", 0x409, 1200
+        VALUE "Translation", 0x411, 1200
     END
 END

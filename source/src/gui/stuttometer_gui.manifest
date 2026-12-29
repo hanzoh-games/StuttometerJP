@@ -3,10 +3,10 @@
   <assemblyIdentity
       version="0.16.2.0"
       processorArchitecture="*"
-      name="Stuttometer.GUI"
+      name="Stuttometer.GUI.Japanese"
       type="win32"
   />
-  <description>Stuttometer Real-Time ETW Diagnostic Utility GUI</description>
+  <description>Stuttometer（勝手に！）日本語版</description>
   <dependency>
     <dependentAssembly>
       <assemblyIdentity

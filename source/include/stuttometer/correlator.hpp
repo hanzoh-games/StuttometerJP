@@ -1,10 +1,12 @@
 #pragma once
 
 #include "event_types.hpp"
+#include "network_event.hpp"
 #include "trigger_engine.hpp"
 #include "privilege_utils.hpp"
 #include "version.hpp"
 #include <vector>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <cstdint>
@@ -163,7 +165,8 @@ enum class AttributionTag {
     GAME_ENGINE,          // Stall inside target game process / render thread / GPU pipeline
     DWM_COMPOSITION,      // DWM compositor dropped frame or flip stall
     EXTERNAL_CONTENTION,  // System / driver contention (DPC, Antimalware, Page Fault, CSwitch)
-    UNKNOWN
+    UNKNOWN,
+    NETWORK               // 日本語版で足した物: ゲームサーバーとの通信
 };
 
 enum class MetricSeverity : uint8_t { NORMAL = 0, WARNING = 1, DANGER = 2 };
@@ -198,6 +201,7 @@ constexpr std::string_view attribution_to_string(AttributionTag tag) noexcept {
         case AttributionTag::DWM_COMPOSITION: return "DWM_COMPOSITION";
         case AttributionTag::EXTERNAL_CONTENTION: return "EXTERNAL_CONTENTION";
         case AttributionTag::UNKNOWN: return "UNKNOWN";
+        case AttributionTag::NETWORK: return "NETWORK";
     }
     return "UNKNOWN";
 }
@@ -296,6 +300,8 @@ struct DiagnosticReport {
     uint32_t etw_buffers_lost{0};
 
     EventContextInfo event_context;
+
+    std::optional<NetworkEvent> network; // 日本語版で足した物: 通信の遅延・中断の時だけ入る
 };
 
 [[nodiscard]] inline bool is_kernel_etw_degraded(const DiagnosticReport& report) noexcept {

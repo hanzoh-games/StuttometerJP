@@ -135,6 +135,10 @@ std::optional<uint32_t> ProcessWatcher::try_find_target_pid_snapshot(uint32_t pr
         if (pe.th32ProcessID == 0 || pe.th32ProcessID == 4) {
             continue;
         }
+        // 終了したゲームが、Windows の一覧に残る事がある(スレッドが1つも無い)。動いている物として扱わない。
+        if (pe.cntThreads == 0) {
+            continue;
+        }
 
         const size_t exe_len = wcsnlen(pe.szExeFile, MAX_PATH);
 

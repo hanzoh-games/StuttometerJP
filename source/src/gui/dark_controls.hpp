@@ -10,7 +10,8 @@ enum class BtnStyle : INT_PTR {
     PrimaryEmerald = 1,
     DangerRed = 2,
     SecondarySlate = 3,
-    QuickAction = 4
+    QuickAction = 4,
+    PrimaryBlue = 5 // 日本語版で足した物:「AI 用にコピー」
 };
 
 // Common helper: Dynamically vertically centers text in multiline edit controls based on font metrics

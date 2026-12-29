@@ -1,4 +1,5 @@
 #include "stuttometer/json_reporter.hpp"
+#include "stuttometer/internal/network_report.hpp"
 #include "stuttometer/internal/redaction_utils.hpp"
 #include "stuttometer/internal/stream_utils.hpp"
 #include "stuttometer/version.hpp"
@@ -184,6 +185,13 @@ nlohmann::json JsonReporter::to_json(const DiagnosticReport& report, bool redact
         diag_array.push_back(std::move(d_obj));
     }
     root["diagnoses"] = std::move(diag_array);
+
+    // 日本語版で足した物: 通信の記録には、フレームと、カクつきの原因を調べた時の値が無いので、書かない
+    if (report.network) {
+        root.erase("configuration");
+        root["network"] = network_event_json(*report.network);
+        return root;
+    }
 
     // Frame Timeline (v1.3)
     nlohmann::json timeline_arr = nlohmann::json::array();

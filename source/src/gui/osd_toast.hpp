@@ -19,6 +19,7 @@ struct OsdToastData {
     std::string process_name;
     double duration_ms{0.0};
     AttributionTag attribution{AttributionTag::UNKNOWN};
+    std::string hypothesis; // 原因の種類(短い説明が作れない時に、名前を表示する)
     std::string culprit; // Mirrors report.attribution_process (e.g. nvlddmkm.sys)
     std::string summary; // Mirrors top diagnosis summary (e.g. DPC routine spike)
     double confidence{0.0};
@@ -58,6 +59,7 @@ private:
     State state_{State::HIDDEN};
     UINT current_dpi_{96};
     double font_scale_{1.0};
+    uint32_t font_language_{0}; // 字を作った時の、言語を変更した回数
     bool updating_position_{false};
     OsdPosition last_position_{OsdPosition::TOP_RIGHT};
     uint32_t last_target_pid_{0};

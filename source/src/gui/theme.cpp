@@ -1,4 +1,5 @@
 #include "theme.hpp"
+#include "stuttometer/i18n.hpp"
 #include <algorithm>
 #include <vector>
 
@@ -101,24 +102,30 @@ double apply_effective_ui_scale(double desired_scale, UINT dpi, const RECT& work
 
 void create_theme_fonts(UINT dpi) {
     if (dpi == 0) dpi = 96;
-    if (g_current_dpi == dpi && g_font_ui_scale == g_ui_scale && g_font_ui != nullptr) {
+    // 字の形と大きさは、言語ファイルの _language で決まる(言語を変更した時も作り直す)
+    static uint32_t s_font_language = 0;
+    const uint32_t language = i18n::generation();
+    if (g_current_dpi == dpi && g_font_ui_scale == g_ui_scale && s_font_language == language && g_font_ui != nullptr) {
         return;
     }
     g_current_dpi = dpi;
     g_font_ui_scale = g_ui_scale;
-    int scale_ui    = scale_px(14, dpi);
-    int scale_ui_sm = scale_px(12, dpi);
-    int scale_mono  = scale_px(13, dpi);
+    s_font_language = language;
+    const i18n::LanguageInfo& lang = i18n::current_language();
+    int scale_ui    = scale_px(lang.font_px, dpi);
+    int scale_ui_sm = scale_px(lang.small_font_px, dpi);
+    int scale_mono  = scale_px(lang.detail_font_px, dpi);
 
     HFONT old_ui = g_font_ui;
     HFONT old_ui_bold = g_font_ui_bold;
     HFONT old_ui_sm_bold = g_font_ui_sm_bold;
     HFONT old_mono = g_font_mono;
 
-    g_font_ui = CreateFontW(scale_ui, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
-    g_font_ui_bold = CreateFontW(scale_ui, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
-    g_font_ui_sm_bold = CreateFontW(scale_ui_sm, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
-    g_font_mono = CreateFontW(scale_mono, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, FIXED_PITCH | FF_MODERN, L"Consolas");
+    g_font_ui = CreateFontW(scale_ui, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, lang.font.c_str());
+    g_font_ui_bold = CreateFontW(scale_ui, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, lang.font.c_str());
+    g_font_ui_sm_bold = CreateFontW(scale_ui_sm, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, lang.font.c_str());
+    // 詳細の欄。見出しと値はタブでそろえるので、等幅の字でなくてよい
+    g_font_mono = CreateFontW(scale_mono, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, lang.detail_font.c_str());
 
     // Safely delete any older retired fonts that survived the previous transition
     for (HFONT f : s_retired_fonts) {
@@ -156,6 +163,7 @@ void for_each_theme_brush(GdiThemeCache& t, Fn&& fn) {
         &t.br_btn_danger, &t.br_btn_danger_hover, &t.br_btn_danger_pressed,
         &t.br_btn_slate, &t.br_btn_slate_hover, &t.br_btn_slate_pressed,
         &t.br_btn_quick, &t.br_btn_quick_hover, &t.br_btn_quick_pressed,
+        &t.br_btn_blue, &t.br_btn_blue_hover, &t.br_btn_blue_pressed,
         &t.br_btn_disabled,
         &t.br_sev_normal, &t.br_sev_warning, &t.br_sev_danger,
         &t.br_warn_banner, &t.br_warn_accent
@@ -175,6 +183,7 @@ void for_each_theme_pen(GdiThemeCache& t, Fn&& fn) {
         &t.pen_btn_danger, &t.pen_btn_danger_hover, &t.pen_btn_danger_pressed,
         &t.pen_btn_slate, &t.pen_btn_slate_hover, &t.pen_btn_slate_pressed,
         &t.pen_btn_quick, &t.pen_btn_quick_hover, &t.pen_btn_quick_pressed,
+        &t.pen_btn_blue, &t.pen_btn_blue_hover, &t.pen_btn_blue_pressed,
         &t.pen_btn_disabled
     };
     for (auto* p : pens) {
@@ -225,6 +234,14 @@ void GdiThemeCache::init() {
     pen_btn_quick = CreatePen(PS_SOLID, 1, RGB(48, 58, 78));
     pen_btn_quick_hover = CreatePen(PS_SOLID, 1, RGB(65, 78, 105));
     pen_btn_quick_pressed = CreatePen(PS_SOLID, 1, RGB(42, 50, 68));
+
+    // 日本語版で足した物:「AI 用にコピー」の青いボタン
+    br_btn_blue = CreateSolidBrush(RGB(31, 58, 95));
+    br_btn_blue_hover = CreateSolidBrush(RGB(40, 75, 122));
+    br_btn_blue_pressed = CreateSolidBrush(RGB(24, 45, 74));
+    pen_btn_blue = CreatePen(PS_SOLID, 1, RGB(62, 105, 163));
+    pen_btn_blue_hover = CreatePen(PS_SOLID, 1, RGB(84, 135, 201));
+    pen_btn_blue_pressed = CreatePen(PS_SOLID, 1, RGB(48, 82, 130));
 
     // Cached Severity Brushes
     br_sev_normal = CreateSolidBrush(COLOR_SEV_NORMAL);

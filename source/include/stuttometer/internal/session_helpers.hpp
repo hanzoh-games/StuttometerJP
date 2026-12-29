@@ -128,17 +128,19 @@ inline void save_per_trigger_reports(
     bool redact,
     JsonReporter& reporter,
     std::string_view log_prefix,
-    IdRemapper* remapper = nullptr)
+    IdRemapper* remapper = nullptr,
+    size_t max_retained_files = 100)
 {
     const std::string json_name = "stutto_report_" + std::to_string(report_count + 1) + "_" + std::to_string(current_qpc) + ".json";
     if (reporter.save_to_file(report, dir / json_name, redact, remapper)) {
-        rotate_directory_by_prefix(dir, "stutto_report_", ".json", 100);
+        rotate_directory_by_prefix(dir, "stutto_report_", ".json", max_retained_files);
     } else {
         std::cerr << log_prefix << "Failed to write report to '" << utf16_to_utf8((dir / json_name).native()) << "'\n";
     }
+    if (report.network) return; // 日本語版で足した物: 通信の記録には、フレームの表が無い
     const std::string csv_name = "stutto_pacing_" + std::to_string(report_count + 1) + "_" + std::to_string(current_qpc) + ".csv";
     if (csv::export_to_file(report, dir / csv_name)) {
-        rotate_directory_by_prefix(dir, "stutto_pacing_", ".csv", 100);
+        rotate_directory_by_prefix(dir, "stutto_pacing_", ".csv", max_retained_files);
     }
 }
 

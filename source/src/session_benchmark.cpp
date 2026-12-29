@@ -1,5 +1,9 @@
 #include "stuttometer/session_benchmark.hpp"
 #include "stuttometer/fixed_table.hpp"
+#include "stuttometer/i18n.hpp"
+#include "stuttometer/privilege_utils.hpp"
+#include "stuttometer/ui_text.hpp"
+#include "stuttometer/internal/network_report.hpp"
 #include "stuttometer/internal/redaction_utils.hpp"
 #include <nlohmann/json.hpp>
 #include <sstream>
@@ -458,110 +462,133 @@ struct CandidateWindow {
 
 } // namespace
 
-std::string BenchmarkSummary::to_markdown() const {
-    std::ostringstream oss;
-    oss.imbue(std::locale::classic());
-    oss << "# Stuttometer Session Benchmark Summary\n\n";
-    oss << "- **Target Process:** " << (target_process.empty() ? "N/A" : target_process)
-        << " (PID: " << (target_pid == 0 ? "N/A" : std::to_string(target_pid)) << ")\n";
+std::string BenchmarkSummary::to_markdown(bool counted_again) const {
+    // コピーして貼り付けるための文。見出しと言葉は、選択中の言語にする(保存する JSON は、いつも英語)。
+    std::wstring out;
+    const auto item = [&out](const char* label, const std::wstring& value) {
+        out += std::wstring(L"- **") + tr(label) + L":** " + value + L"\n";
+    };
+    const auto row = [&out](const char* label, const std::wstring& value) {
+        out += std::wstring(L"| ") + tr(label) + L" | " + value + L" |\n";
+    };
+    const auto heading = [&out](const char* label) {
+        out += std::wstring(L"## ") + tr(label) + L"\n\n";
+    };
+    const auto table_head = [&out]() {
+        out += std::wstring(L"| ") + tr("copy.metric") + L" | " + tr("copy.value") + L" |\n| :--- | :--- |\n";
+    };
+    const std::wstring no_value = tr("copy.no_value");
+    const auto count = [](uint64_t value) { return std::to_wstring(value); };
+    const auto ms = [](double value) { return trf("copy.ms", { { "ms", value, 1 } }); };
+    const auto over = [](double value) { return trf("copy.over", { { "ms", value, 1 } }); };
+    const auto number_or_none = [&no_value](double value) { return value > 0.0 ? i18n::number(value, 1) : no_value; };
+
+    out += std::wstring(L"# ") + tr("copy.title") + L"\n\n";
+    item("copy.target", trf("copy.target_value", {
+        { "name", target_process.empty() ? no_value : ui::part_name(target_process) },
+        { "pid", target_pid == 0 ? no_value : std::to_wstring(target_pid) } }));
 
     const unsigned total_sec = static_cast<unsigned>(duration_ms / 1000.0);
-    const unsigned mins = total_sec / 60;
-    const unsigned secs = total_sec % 60;
-    oss << "- **Duration:** " << std::setfill('0') << std::setw(2) << mins << ":"
-        << std::setfill('0') << std::setw(2) << secs << "\n";
-    oss << "- **Total Frames:** " << total_frames << "\n";
-    oss << "- **Stutters Detected (single-frame + judder):** " << stutters_detected << "\n";
-    if (minor_stutters > 0) {
-        oss << "- **Minor Stutters (Filtered):** " << minor_stutters << " ("
-            << std::fixed << std::setprecision(1) << minor_stall_ms << " ms)\n";
+    wchar_t time[32]{};
+    swprintf_s(time, L"%02u:%02u", total_sec / 60, total_sec % 60);
+    item("copy.duration", time);
+    if (!counted_again) item("copy.frames", count(total_frames));
+    item("copy.stutters", count(stutters_detected));
+    if (minor_stutters > 0 && !counted_again) {
+        item("copy.minor", trf("copy.minor_value", { { "count", minor_stutters }, { "ms", minor_stall_ms, 1 } }));
     }
-    oss << "- **Total Triggers:** " << total_triggers << "\n";
+    if (!counted_again) item("copy.triggers", count(total_triggers));
     if (suppressed_transitions > 0) {
-        oss << "- **Suppressed Transitions:** " << suppressed_transitions << "\n";
+        item("copy.transitions", count(suppressed_transitions));
     }
-    oss << "- **Audio Glitches:** " << audio_glitches_detected << "\n";
-    oss << "- **Net Stall Time:** " << std::fixed << std::setprecision(1) << net_stall_ms << " ms\n";
+    item("copy.audio", count(audio_glitches_detected));
+    item("copy.stall", ms(net_stall_ms));
     if (periodic_trend.detected) {
-        oss << "- **Periodic Pattern:** " << periodic_trend.matched_count << " of "
-            << periodic_trend.total_count << " spikes occurred every ~"
-            << std::fixed << std::setprecision(1) << periodic_trend.interval_sec
-            << "s (jitter \u00B1" << std::fixed << std::setprecision(1)
-            << periodic_trend.jitter_sec << "s)\n";
+        item("copy.periodic", trf("copy.periodic_value", {
+            { "matched", periodic_trend.matched_count }, { "total", periodic_trend.total_count },
+            { "sec", periodic_trend.interval_sec, 1 }, { "jitter", periodic_trend.jitter_sec, 1 } }));
     }
     if (judder_episodes > 0) {
-        oss << "\n## Judder Episodes\n\n";
-        oss << "- **Episodes Detected:** " << judder_episodes << "\n";
-        oss << "- **Total Judder Span:** " << std::fixed << std::setprecision(1) << judder_total_span_ms << " ms\n";
-        oss << "- **Worst Episode Span:** " << std::fixed << std::setprecision(1) << worst_judder_span_ms << " ms\n";
+        out += L"\n";
+        heading("copy.judder");
+        item("copy.judder_count", count(judder_episodes));
+        item("copy.judder_total", ms(judder_total_span_ms));
+        item("copy.judder_worst", ms(worst_judder_span_ms));
     }
-    oss << "\n";
+    out += L"\n";
 
-    oss << "## Frame Pacing\n\n";
-    oss << "| Metric | Value |\n";
-    oss << "| :--- | :--- |\n";
-    if (frametimes.avg_fps > 0.0) {
-        oss << "| Average FPS | " << std::fixed << std::setprecision(1) << frametimes.avg_fps << " |\n";
-    } else {
-        oss << "| Average FPS | N/A |\n";
-    }
-    if (frametimes.low_1pct_fps > 0.0) {
-        oss << "| 1% Low FPS | " << std::fixed << std::setprecision(1) << frametimes.low_1pct_fps << " |\n";
-    } else {
-        oss << "| 1% Low FPS | N/A |\n";
-    }
-    if (frametimes.low_01pct_fps > 0.0) {
-        oss << "| 0.1% Low FPS | " << std::fixed << std::setprecision(1) << frametimes.low_01pct_fps << " |\n";
-    } else {
-        oss << "| 0.1% Low FPS | N/A |\n";
-    }
-    if (frametimes.max_frametime_ms > 0.0) {
-        oss << "| Max Frametime | " << std::fixed << std::setprecision(1) << frametimes.max_frametime_ms << " ms |\n";
-    } else {
-        oss << "| Max Frametime | N/A |\n";
-    }
-    if (unfocused_frames_excluded > 0) {
-        oss << "| Unfocused Excluded | " << unfocused_frames_excluded << " frames |\n";
-    }
-    oss << "\n";
+    if (!counted_again) {
+        heading("copy.pacing");
+        table_head();
+        row("copy.avg_fps", number_or_none(frametimes.avg_fps));
+        row("copy.low_1", number_or_none(frametimes.low_1pct_fps));
+        row("copy.low_01", number_or_none(frametimes.low_01pct_fps));
+        row("copy.max_frame", frametimes.max_frametime_ms > 0.0 ? ms(frametimes.max_frametime_ms) : no_value);
+        if (unfocused_frames_excluded > 0) {
+            row("copy.unfocused", trf("copy.unfocused_value", { { "count", unfocused_frames_excluded } }));
+        }
+        out += L"\n";
 
-    oss << "## Observed Presentation Cadence\n\n";
-    oss << "| Metric | Value |\n";
-    oss << "| :--- | :--- |\n";
-    if (is_monitor_all) {
-        oss << "| Active Profile | N/A (Monitor-All) |\n";
-        oss << "| Status | Cadence telemetry unavailable in Monitor-All mode (select a target process) |\n\n";
-    } else if (binding_floor_source == BindingFloorSource::NONE) {
-        oss << "| Active Profile | " << pacing_profile_to_string(pacing_profile) << " |\n";
-        oss << "| Baseline Cadence | Pending warmup (\u22658 frames) |\n";
-        oss << "| Dynamic Trigger | Pending warmup (\u22658 frames) |\n";
-        oss << "| Static Threshold | \u2265 " << std::fixed << std::setprecision(1) << static_floor_ms << " ms |\n";
-        oss << "| Estimated Stall Floor | Pending warmup (\u22658 frames) |\n\n";
-    } else {
-        oss << "| Active Profile | " << pacing_profile_to_string(pacing_profile) << " |\n";
-        oss << "| Baseline Cadence | " << std::fixed << std::setprecision(1) << rolling_baseline_ms << " ms ("
-            << std::fixed << std::setprecision(1) << rolling_fps << " FPS) |\n";
-        oss << "| Dynamic Trigger | \u2265 " << std::fixed << std::setprecision(1) << estimated_dynamic_floor_ms << " ms |\n";
-        oss << "| Static Threshold | \u2265 " << std::fixed << std::setprecision(1) << static_floor_ms << " ms |\n";
-        oss << "| Estimated Stall Floor | \u2265 " << std::fixed << std::setprecision(1) << estimated_binding_floor_ms << " ms ("
-            << (binding_floor_source == BindingFloorSource::DYNAMIC ? "Dynamic" : "Static") << ") |\n\n";
+        heading("copy.cadence");
+        table_head();
+        if (is_monitor_all) {
+            row("copy.profile", tr("copy.profile_all"));
+            row("copy.status", tr("copy.status_all"));
+        } else {
+            row("copy.profile", tr("copy.profile_" + std::string(pacing_profile_to_string(pacing_profile))));
+            if (binding_floor_source == BindingFloorSource::NONE) {
+                row("copy.baseline", tr("copy.warmup"));
+                row("copy.dynamic", tr("copy.warmup"));
+                row("copy.static", over(static_floor_ms));
+                row("copy.binding", tr("copy.warmup"));
+            } else {
+                row("copy.baseline", trf("copy.baseline_value", { { "ms", rolling_baseline_ms, 1 }, { "fps", rolling_fps, 1 } }));
+                row("copy.dynamic", over(estimated_dynamic_floor_ms));
+                row("copy.static", over(static_floor_ms));
+                row("copy.binding", trf(binding_floor_source == BindingFloorSource::DYNAMIC ? "copy.binding_dynamic" : "copy.binding_static",
+                                        { { "ms", estimated_binding_floor_ms, 1 } }));
+            }
+        }
+        out += L"\n";
     }
 
-    oss << "## Culprit Attribution (Top Stutter Causes)\n\n";
-    oss << "| Hypothesis | Top Driver | Count | Total Stall | Stall % |\n";
-    oss << "| :--- | :--- | :--- | :--- | :--- |\n";
+    if (network) { // 日本語版で足した物
+        heading("copy.network");
+        table_head();
+        const NetworkSummary& net = *network;
+        if (net.status == NetworkStatus::Measured) {
+            row("copy.network_count", trf("copy.network_count_value", { { "delays", net.delays }, { "interruptions", net.interruptions } }));
+            row("copy.network_usual", ms(net.usual_ms));
+            row("copy.network_max", ms(net.max_ms));
+            if (net.stopped_max_ms) row("copy.network_stopped", ms(*net.stopped_max_ms));
+            row("copy.network_resent", trf("copy.network_times", { { "count", net.resent_packets } }));
+            row("copy.network_place", trf("copy.network_place_value", {
+                { "inside", net.inside_home }, { "outside", net.outside_home }, { "unknown", net.place_unknown } }));
+            row("copy.network_router", net.router_usual_ms
+                ? trf("copy.network_router_value", { { "usual", *net.router_usual_ms, 1 }, { "ms", net.router_max_ms.value_or(0.0), 1 }, { "missed", net.router_no_replies } })
+                : std::wstring(tr("detail.network_router_none")));
+        } else {
+            row("copy.status", trf("copy.network_not_measured", { { "reason", ui::network_not_measured(net) } }));
+        }
+        out += L"\n";
+    }
+
+    heading("copy.causes");
+    out += std::wstring(L"| ") + tr("copy.col_cause") + L" | " + tr("copy.col_driver") + L" | " + tr("copy.col_count") + L" | "
+        + tr("copy.col_stall") + L" | " + tr("copy.col_share") + L" |\n| :--- | :--- | :--- | :--- | :--- |\n";
+    const auto cause_row = [&out, &ms](const std::wstring& cause, const std::wstring& driver, uint64_t times, double stall_ms, double percent) {
+        out += L"| " + cause + L" | " + driver + L" | " + std::to_wstring(times) + L" | " + ms(stall_ms) + L" | "
+            + trf("copy.share", { { "percent", percent, 1 } }) + L" |\n";
+    };
     if (culprits.empty()) {
-        oss << "| (None) | - | 0 | 0.0 ms | 0.0% |\n";
+        cause_row(tr("copy.no_cause"), L"-", 0, 0.0, 0.0);
     } else {
         for (const auto& c : culprits) {
-            oss << "| " << c.hypothesis << " | "
-                << (c.top_driver_module.empty() ? "-" : c.top_driver_module) << " | "
-                << c.count << " | "
-                << std::fixed << std::setprecision(1) << c.total_stall_ms << " ms | "
-                << std::fixed << std::setprecision(1) << c.stall_pct << "% |\n";
+            cause_row(ui::cause_name(c.hypothesis), c.top_driver_module.empty() ? L"-" : ui::part_name(c.top_driver_module),
+                      c.count, c.total_stall_ms, c.stall_pct);
         }
     }
-    return oss.str();
+    return utf16_to_utf8(out);
 }
 
 std::string BenchmarkSummary::to_json() const {
@@ -644,6 +671,7 @@ std::string BenchmarkSummary::to_json() const {
         });
     }
     j["tag_stats"] = tag_arr;
+    if (network) j["network"] = network_summary_json(*network); // 日本語版で足した物
 
     return j.dump(2, ' ', false, nlohmann::json::error_handler_t::replace);
 }
@@ -854,6 +882,17 @@ void SessionBenchmark::ingest_report(const DiagnosticReport& report) {
         return;
     }
 
+    // 日本語版で足した物: 通信の記録は、カクつきの件数・停止時間・原因の一覧に入れない
+    if (report.network) {
+        ++(report.network->interruption ? network_counts_.interruptions : network_counts_.delays);
+        switch (report.network->place) {
+            case NetworkPlace::InsideHome:  ++network_counts_.inside_home; break;
+            case NetworkPlace::OutsideHome: ++network_counts_.outside_home; break;
+            case NetworkPlace::Unknown:     ++network_counts_.place_unknown; break;
+        }
+        return;
+    }
+
     // Hypothesis extraction (moved above severity branching)
     std::string hyp = "unattributed";
     double conf = 0.0;
@@ -955,6 +994,11 @@ void SessionBenchmark::ingest_filtered_event(uint32_t pid, double duration_ms, T
     if (reason != TriggerReason::CADENCE_JUDDER) {
         minor_stall_us_.fetch_add(saturating_double_to_u64(duration_ms * 1000.0), std::memory_order_relaxed);
     }
+}
+
+void SessionBenchmark::set_network(const NetworkSummary& totals, uint32_t generation) {
+    std::lock_guard<std::mutex> lock(attribution_mutex_);
+    if (generation == network_generation_.load(std::memory_order_acquire)) network_ = totals;
 }
 
 BenchmarkSummary SessionBenchmark::get_summary(bool redact) const {
@@ -1261,6 +1305,14 @@ BenchmarkSummary SessionBenchmark::get_summary(bool redact) const {
         summary.judder_episodes = judder_episodes_;
         summary.judder_total_span_ms = judder_total_span_ms_;
         summary.worst_judder_span_ms = worst_judder_span_ms_;
+        if (network_) {
+            NetworkSummary& network = summary.network.emplace(*network_);
+            network.delays = network_counts_.delays;
+            network.interruptions = network_counts_.interruptions;
+            network.inside_home = network_counts_.inside_home;
+            network.outside_home = network_counts_.outside_home;
+            network.place_unknown = network_counts_.place_unknown;
+        }
 
         if (redact) {
             summary.target_process = "Process_REDACTED";
@@ -1384,6 +1436,9 @@ void SessionBenchmark::clear_attribution_locked() {
     judder_total_span_ms_ = 0.0;
     worst_judder_span_ms_ = 0.0;
     target_process_.clear();
+    network_generation_.fetch_add(1, std::memory_order_release);
+    network_.reset();
+    network_counts_ = NetworkSummary{};
 }
 
 void SessionBenchmark::set_pacing_context(

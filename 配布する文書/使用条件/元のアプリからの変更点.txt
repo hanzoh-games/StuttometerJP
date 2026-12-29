@@ -1,0 +1,126 @@
+著作権表示と変更点
+==================================================
+(English follows the Japanese text.)
+
+
+■ 元のアプリ
+
+名称: Stuttometer
+Version: 0.16.2
+作者: xdr0p
+https://github.com/xdr0p/stuttometer
+著作権表示: Copyright (C) 2026 xdr0p
+使用条件: GNU General Public License Version 3(GPL-3.0)
+
+
+■ このアプリ
+
+名称: Stuttometer（勝手に！）日本語版
+Version: 1.0.0
+改変者: Hanzoh Games
+改変日: 2026-12-30
+使用条件: GNU General Public License Version 3(GPL-3.0)。全文は「GPL-3.0.txt」にあります。
+
+・このアプリは元のアプリを改変した物です。元の作者が公開している物ではありません。
+・日本語版のソースコードは以下のアドレスで公開されています。
+https://github.com/hanzoh-games/StuttometerJP
+・このアプリに保証はありません。
+
+
+■ 変更点
+
+① 画面に表示されるテキストをプログラム外の言語ファイル(「lang」フォルダ)に移し、日本語テキストを追加しました。このフォルダに言語ファイルを追加することで、他の言語を追加できます。
+② 時刻は利用者の PC の時刻で表示するようになりました。自動保存されるファイル名の日時も、利用者の PC の時刻です。ファイル内の時刻は、元のアプリと同じ協定世界時(UTC)です。
+③ 最初から記録が自動的に保存されるようになりました。各記録は1つのファイルに保存されます。デフォルトの保存先は「ドキュメント」内の「Stuttometer」フォルダです。
+④ 画面のデフォルトサイズを125%に変更しました。
+⑤ Windows の実行中プログラム一覧に既に終了したゲームが残っていても、そのゲームが対象として選択されないようにアプリを修正しました。
+⑥ 「対象」欄を広げました。アプリのウィンドウが開いていない状態でも「すべてのアプリ(PC 全体)」が表示されるようになりました。
+⑦ フレーム生成を使う場合の案内(NVIDIA、AMD、Intel)を追加しました。
+⑧ アプリの画面がモニターに収まらない時、縦横にスクロールできるようになりました。
+⑨ アプリ名、ファイル名(stuttometer_gui.exe から Stuttometer.exe へ)、作者、Version、保存画像のテキストを日本語版の物に変更しました。「設定」に「言語」を追加しました。
+⑩ 自動保存されるファイルごとに最大サイズを設定しました。ファイルが最大サイズに達すると、残りの記録は次のファイルに保存されます。最大サイズと保持するファイル数は「設定」で変更できます。
+⑪ アプリ起動時に、記録の保存先を確認する画面が表示されるようになりました。
+⑫ アプリが保存先に書き込めない場合、記録は %LOCALAPPDATA%\Stuttometer\Reports フォルダに保存されるようになりました。
+⑬ 保存先を OneDrive や他のクラウドサービスと同期している場合、記録中に他のアプリがファイルを開けなくなりました。
+⑭ このアプリの画面が前面にある場合でも、PrintScreen キーで Windows の画面キャプチャ(Snipping Tool)が開くようになりました。
+⑮ このアプリを2つ同時に実行することはできなくなりました。アプリを再度起動すると、既に開いている画面が前面に表示されます。
+⑯ ゲームサーバーとの通信における遅延や中断を記録する機能を追加しました。記録時には、自宅のルーターに小さな信号(ICMP)を送信し、通信遅延が自宅内で発生したのか、あるいは自宅外で発生したのかを確認します。
+⑰ PC やゲームの設定情報を「stutto_pc_info.txt」に保存する機能を追加しました。初回起動時に表示される画面や「設定」で保存を許可した場合にのみ保存されます。記録中に設定を変更した時は、変更した日時や変更前後の値もこのファイルに保存されます。この情報は「概要をコピー」ボタンでコピーしたテキストにも追加されます。
+⑱ メイン画面にアプリの使い方と記録の保存先が表示されるようになりました。
+⑲ 「設定」で、通信遅延を記録するかどうか、および何ミリ秒以上の遅延を記録するかを選択できるようになりました。
+⑳ 記録に Windows ユーザー名とファイルの場所(保存先の場所と、ウイルス対策ソフトがチェックしていたファイルの場所)は含まれなくなりました。これらの情報を隠す設定は不要になったため、削除しました。
+㉑ メイン画面に「AI 用にコピー」ボタンを追加しました。最新の記録、PC やゲームの設定情報、AI へのプロンプトを一括でコピーします。記録内容は、アプリを一度終了して再起動した後でもコピー可能です。
+
+・コマンドを入力して操作するアプリ(stuttometer.exe)は配布ファイルに含まれていません。
+・カクつきの検出方法と原因の調査方法は変更していません。保存されるファイルの内容に通信記録(「network」)を追加し、保存先の場所(「output_dir」、「auto_save_dir」)を削除しました。1つの記録の2つ目以降のファイルでは、1行目にファイル番号と1つ目のファイル名が追加されます。
+
+
+■ このアプリで使用しているパーツ
+
+nlohmann/json 3.11.3
+https://github.com/nlohmann/json
+使用条件は「nlohmann_json_MIT.txt」にあります。
+
+
+==================================================
+Copyright notices and changes
+==================================================
+
+
+Original app
+
+Name: Stuttometer
+Version: 0.16.2
+Author: xdr0p
+https://github.com/xdr0p/stuttometer
+Copyright notice: Copyright (C) 2026 xdr0p
+Terms of use: GNU General Public License Version 3 (GPL-3.0)
+
+
+This app
+
+Name: Stuttometer（勝手に！）日本語版
+Version: 1.0.0
+Modified by: Hanzoh Games
+Date of modification: 2026-12-30
+Terms of use: GNU General Public License Version 3 (GPL-3.0). The full text is in "GPL-3.0.txt".
+
+- This app is a modified version of the original app. It is not published by the original author.
+- The source code of the Japanese edition is published at the following address.
+https://github.com/hanzoh-games/StuttometerJP
+- There is no warranty for this app.
+
+
+Changes
+
+1. Moved the text displayed on the screen to language files outside the program (the "lang" folder), and added Japanese text. You can add other languages by adding a language file to this folder.
+2. Times are now displayed in the time of the user's PC. The date and time in the names of automatically saved files are also in the time of the user's PC. The times inside the files are in Coordinated Universal Time (UTC), the same as in the original app.
+3. Recordings are now saved automatically from the beginning. Each recording is saved in one file. The default save destination is the "Stuttometer" folder in "Documents" ("ドキュメント").
+4. Changed the default size of the screen to 125%.
+5. Fixed the app so that a game that has already been closed is not selected as the target, even if it still remains in the list of running programs in Windows.
+6. Widened the "Target" ("対象") field. "All Processes (System-Wide)" ("すべてのアプリ(PC 全体)") is now displayed even when no app window is open.
+7. Added guidance (NVIDIA, AMD, and Intel) for when frame generation is used.
+8. The app's screen can now be scrolled vertically and horizontally when it does not fit on the monitor.
+9. Changed the app name, the file name (from stuttometer_gui.exe to Stuttometer.exe), the author, the version, and the text on saved images to those of the Japanese edition. Added "Language" ("言語") to "Settings" ("設定").
+10. Set a maximum size for each automatically saved file. When a file reaches the maximum size, the rest of the recording is saved in the next file. The maximum size and the number of files to keep can be changed in "Settings" ("設定").
+11. When the app starts, a screen for checking the save destination of the recordings is now displayed.
+12. When the app cannot write to the save destination, the recordings are now saved in the %LOCALAPPDATA%\Stuttometer\Reports folder.
+13. When the save destination is synced with OneDrive or another cloud service, other apps can no longer open a file while it is being recorded.
+14. The Windows screen capture (Snipping Tool) now opens with the PrintScreen key even when the screen of this app is in front.
+15. It is no longer possible to run two of this app at the same time. If you start the app again, the screen that is already open is displayed in front.
+16. Added a function that records delays and interruptions in communication with the game server. During recording, it sends a small signal (ICMP) to your home router to find out whether a communication delay occurred inside or outside your home.
+17. Added a function that saves information about the PC and game settings in "stutto_pc_info.txt". It is saved only when saving is permitted on the screen displayed at the first start or in "Settings" ("設定"). When a setting is changed during recording, the date and time of the change and the values before and after the change are also saved in this file. This information is also added to the text copied with the "Copy Summary" ("概要をコピー") button.
+18. How to use the app and the save destination of the recordings are now displayed on the main screen.
+19. In "Settings" ("設定"), you can now choose whether to record communication delays and how many milliseconds or more of delay to record.
+20. Recordings no longer contain Windows user names or file locations (the location of the save destination and the location of the file that antivirus software was checking). The setting to hide this information became unnecessary and was removed.
+21. Added the "Copy for AI" ("AI 用にコピー") button to the main screen. It copies the latest recording, information about the PC and game settings, and the prompt for the AI all at once. The recording can be copied even after the app has been closed and started again.
+
+- The app operated by typing commands (stuttometer.exe) is not included in the distributed files.
+- The way stutters are detected and the way causes are investigated have not been changed. Communication records ("network") have been added to the contents of the saved files, and the location of the save destination ("output_dir", "auto_save_dir") has been removed. In the second and later files of one recording, the file number and the name of the first file are added to the first line.
+
+
+Parts used in this app
+
+nlohmann/json 3.11.3
+https://github.com/nlohmann/json
+The terms of use are in "nlohmann_json_MIT.txt".

@@ -10,6 +10,7 @@
 #include <cmath>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 
@@ -92,6 +93,16 @@ struct ButtonColorPalette {
                                     : g_theme.pen_btn_danger),
                 RGB(255, 255, 255)
             };
+        case BtnStyle::PrimaryBlue:
+            return {
+                is_pressed ? g_theme.br_btn_blue_pressed
+                           : (hover ? g_theme.br_btn_blue_hover
+                                    : g_theme.br_btn_blue),
+                is_pressed ? g_theme.pen_btn_blue_pressed
+                           : (hover ? g_theme.pen_btn_blue_hover
+                                    : g_theme.pen_btn_blue),
+                RGB(255, 255, 255)
+            };
         case BtnStyle::QuickAction:
             return {
                 is_pressed ? g_theme.br_btn_quick_pressed
@@ -155,6 +166,8 @@ std::optional<int> run_modal_message_loop(HWND hDlg, HWND hParent) noexcept;
 void dismiss_modal_dialog(HWND hDlg) noexcept;
 
 bool copy_utf8_to_clipboard(HWND hwnd, const std::string& utf8_text);
+// 保存する時に選べるファイルの種類。「文 \0 *.json \0 文 \0 *.* \0」の形。key は、言語ファイルの名前。
+[[nodiscard]] std::wstring save_filter(std::string_view key, const wchar_t* pattern);
 bool prompt_save_file(HWND hwnd, const wchar_t* filter, const wchar_t* def_ext, wchar_t (&buf)[MAX_PATH]) noexcept;
 void show_button_feedback(HWND owner_hwnd, HWND btn_hwnd, const wchar_t* label, UINT duration_ms) noexcept;
 
@@ -165,9 +178,11 @@ struct MemoryPaintDC {
     HBITMAP old_bmp{nullptr};
     int width{0};
     int height{0};
+    int scroll_x{0}; // スクロールした分だけ、ずらして写す
+    int scroll_y{0};
 
-    MemoryPaintDC(HDC hdc, int w, int h) noexcept
-        : target_dc(hdc), width(w), height(h)
+    MemoryPaintDC(HDC hdc, int w, int h, int sx = 0, int sy = 0) noexcept
+        : target_dc(hdc), width(w), height(h), scroll_x(sx), scroll_y(sy)
     {
         dc = CreateCompatibleDC(hdc);
         bmp = CreateCompatibleBitmap(hdc, w, h);
@@ -188,7 +203,7 @@ struct MemoryPaintDC {
     operator HDC() const noexcept { return dc; }
 
     void blit() const noexcept {
-        BitBlt(target_dc, 0, 0, width, height, dc, 0, 0, SRCCOPY);
+        BitBlt(target_dc, -scroll_x, -scroll_y, width, height, dc, 0, 0, SRCCOPY);
     }
 };
 

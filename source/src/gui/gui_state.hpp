@@ -10,6 +10,8 @@
 #include <windows.h>
 #include <commctrl.h>
 
+#include <array>
+#include <span>
 #include <string>
 #include <vector>
 #include <deque>
@@ -35,6 +37,7 @@ constexpr int IDC_BTN_COPY_CARD      = 1016;
 constexpr int IDC_BTN_EXPORT_CARD    = 1017;
 constexpr int IDC_BTN_SESSION_SUMMARY = 1018;
 constexpr int IDC_BTN_BROWSE_TARGET  = 1019;
+constexpr int IDC_BTN_COPY_AI        = 1020; // 日本語版で足した物:「AI 用にコピー」
 
 // Global Hotkeys
 constexpr int ID_HOTKEY_TOGGLE_CAPTURE = 9001;
@@ -44,7 +47,6 @@ struct StutterRecord {
     uint32_t id{0};
     std::string timestamp;
     std::string process_name;
-    std::string trigger_reason;
     double duration_ms{0.0};
     std::string top_hypothesis;
     double confidence{0.0};
@@ -72,6 +74,7 @@ extern HWND g_h_btn_stop;
 extern HWND g_h_btn_settings;
 extern HWND g_h_btn_session_summary;
 extern HWND g_h_btn_clear;
+extern HWND g_h_btn_copy_ai;
 extern HWND g_h_btn_export;
 extern HWND g_h_btn_copy;
 extern HWND g_h_btn_export_card;
@@ -92,7 +95,7 @@ extern std::wstring g_settings_file_path;
 extern std::string g_settings_last_target_process;
 extern std::string g_browsed_target_process_name;
 extern ProcessList g_cached_processes;
-extern std::wstring g_status_text;
+extern std::string g_language; // 画面の言語(設定ファイルの "language")
 
 extern GuiSessionState g_current_session_state;
 extern uint64_t g_capture_start_tick;
@@ -103,6 +106,8 @@ extern std::string g_armed_target_name;
 extern bool g_has_received_data;
 extern uint32_t g_session_stutter_count;
 extern uint32_t g_session_audio_count;
+extern uint32_t g_session_network_count; // 通信の遅延と中断の件数
+extern bool g_session_counts_network;    // 通信の遅延を検出する記録か(対象のゲームを選択している時だけ)
 extern std::wstring g_metrics_text;
 extern bool g_degraded_banner_active;
 extern std::wstring g_degraded_banner_text;
@@ -118,6 +123,25 @@ std::string wstring_to_utf8(const std::wstring& wstr);
 std::wstring format_hotkey_display(UINT fsModifiers, UINT vk);
 std::wstring format_duration(uint64_t total_seconds);
 void init_settings_path();
+// 記録を自動で保存する時の、初めの保存先(「ドキュメント」の「Stuttometer」フォルダ)
+std::wstring resolve_default_reports_dir();
+// 保存先に書き込めない時に使う、このアプリ専用のフォルダ(%LOCALAPPDATA%\Stuttometer\Reports。元の Stuttometer の初めの保存先と同じ)
+std::wstring resolve_app_reports_dir();
+// 保存先を、初めの保存先にする
+void use_default_save_dir(GuiConfig& config);
+// 保存先の案内に「次回から表示しない」のチェックマークが入っているか(設定ファイルに保存する)
+extern bool g_hide_save_notice;
+// 自動で保存するファイル1個の最大サイズ(MB)と、保持するファイル数の選択肢(設定の画面と、設定ファイルの読み込みで使う)
+inline constexpr std::array<uint32_t, 6> AUTO_SAVE_FILE_MB_CHOICES{ 10, 25, 50, 100, 200, 500 };
+inline constexpr std::array<uint32_t, 6> AUTO_SAVE_KEEP_CHOICES{ 10, 20, 50, 100, 200, 500 };
+// 通信の遅延を記録する時間(通常との差。ミリ秒)の選択肢
+inline constexpr std::array<uint32_t, 6> NETWORK_DELAY_MS_CHOICES{ 100, 150, 200, 300, 500, 1000 };
+// 選択肢の中で、value に一番近い物の番号
+[[nodiscard]] int nearest_choice(std::span<const uint32_t> choices, uint32_t value) noexcept;
+// 設定ファイルが無い時や、元の Stuttometer の設定ファイルを読んだ時に、日本語版の初めの設定にする
+void apply_edition_defaults(GuiConfig& config);
+// 画面の言語を g_language にする。使えない時は日本語にする。
+void apply_language_setting();
 void load_user_settings();
 void save_user_settings();
 void clear_browsed_target();
@@ -125,6 +149,11 @@ std::string get_running_combo_target_name();
 void update_metrics_text();
 GuiConfig read_gui_config();
 void apply_fonts_to_main_controls();
+
+/// 詳細の欄の左右の余白(拡大する前の点の数)
+inline constexpr int INSPECTOR_MARGIN_LEFT = 18;
+inline constexpr int INSPECTOR_MARGIN_RIGHT = 10;
+void apply_inspector_margins();
 void relayout_main_window();
 
 } // namespace stuttometer::gui

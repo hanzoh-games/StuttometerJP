@@ -1,12 +1,17 @@
 #include "gui_controller.hpp"
 #include "gui_state.hpp"
+#include "stuttometer/network_monitor.hpp"
+#include "stuttometer/pc_info.hpp"
+#include "stuttometer/save_dir.hpp"
 #include "stuttometer/session_bundle.hpp"
 #include "stuttometer/constants.hpp"
 #include "stuttometer/internal/gui_constants.hpp"
 #include "stuttometer/internal/session_helpers.hpp"
 #include "stuttometer/internal/async_report_writer.hpp"
+#include "stuttometer/internal/network_report.hpp"
 #include <algorithm>
 #include <iomanip>
+#include <optional>
 #include <set>
 
 namespace stuttometer::gui {
@@ -345,6 +350,50 @@ void GuiController::notify_gui_deactivated() noexcept {
     sync_target_foreground_now(/*latch_ever_focused=*/true);
 }
 
+// 保存先に書き込めない時(ランサムウェア対策・外したドライブなど)は、このアプリ専用のフォルダに保存する
+void GuiController::use_writable_save_dir(GuiConfig& config) {
+    const std::filesystem::path wanted(config.output_dir);
+    const std::filesystem::path used = choose_save_dir(wanted, std::filesystem::path(resolve_app_reports_dir()));
+    const bool spare = used != wanted;
+    {
+        std::lock_guard<std::mutex> lock(save_dir_mutex_);
+        unwritable_save_dir_ = spare ? config.output_dir : std::wstring();
+        spare_save_dir_ = spare ? used.native() : std::wstring();
+    }
+    if (!spare) return;
+    config.output_dir = used.native();
+    std::cerr << "[STUTTOMETER] Warning: Cannot save to '" + utf16_to_utf8(wanted.native()) + "'. Saving to '" + utf16_to_utf8(used.native()) + "' instead.\n";
+}
+
+std::wstring GuiController::save_dir_in_use(const std::wstring& wanted) const {
+    std::lock_guard<std::mutex> lock(save_dir_mutex_);
+    return (!wanted.empty() && wanted == unwritable_save_dir_) ? spare_save_dir_ : wanted;
+}
+
+void GuiController::write_pc_info(const std::filesystem::path& dir, std::wstring text) {
+    std::lock_guard<std::mutex> lock(pc_info_mutex_);
+    if (!save_pc_info(dir, text)) {
+        std::cerr << "[STUTTOMETER] Warning: Failed to save the PC information file.\n";
+    }
+    pc_info_text_ = std::move(text);
+}
+
+void GuiController::save_pc_info_now(GuiConfig config) {
+    if (!config.saves_pc_info()) return;
+    use_writable_save_dir(config);
+    write_pc_info(std::filesystem::path(config.output_dir), make_pc_info_text(process_exe_path(config.target_pid)));
+}
+
+std::wstring GuiController::pc_info_text(const GuiConfig& config) {
+    if (!config.saves_pc_info()) return {};
+    {
+        std::lock_guard<std::mutex> lock(pc_info_mutex_);
+        if (!pc_info_text_.empty()) return pc_info_text_;
+    }
+    std::wstring saved = load_pc_info(save_dir_in_use(config.output_dir));
+    return saved.empty() ? make_pc_info_text(process_exe_path(config.target_pid)) : saved;
+}
+
 void GuiController::clear_degraded_state() noexcept {
     if (!is_busy()) {
         last_kernel_start_error_.store(0, std::memory_order_release);
@@ -557,10 +606,12 @@ void GuiController::session_worker_loop(GuiConfig config) {
             finish_session_idle();
             return;
         }
+        latest_recording_.start();
 
     DriverSymbolResolver driver_resolver;
     CorrelatorThresholds thresholds = session_helpers::make_correlator_thresholds(config);
-    CorrelationEngine correlator(driver_resolver, thresholds, session_mgr.get());
+    // 日本語版で変えた所: ウイルス対策ソフトが調べていたファイルの場所は、個人情報なので渡さない(渡すと、記録に入る)
+    CorrelationEngine correlator(driver_resolver, thresholds);
 
     // Dedicated background thread for asynchronous process name watcher (zero jitter on trigger loop)
     {
@@ -573,25 +624,17 @@ void GuiController::session_worker_loop(GuiConfig config) {
 
     SessionBundleWriter bundle_writer;
     if (!config.output_dir.empty()) {
+        use_writable_save_dir(config);
         std::error_code ec;
         std::filesystem::create_directories(std::filesystem::path(config.output_dir), ec);
         if (ec) {
             std::cerr << "[STUTTOMETER] Error: Failed to create auto-save directory: " << ec.message() << "\n";
             config.output_dir.clear();
         } else if (config.auto_save_mode == AutoSaveMode::SESSION_BUNDLE) {
-            std::string output_dir_utf8 = utf16_to_utf8(config.output_dir);
-            std::replace(output_dir_utf8.begin(), output_dir_utf8.end(), '\\', '/');
-            const nlohmann::json cfg_snap = {
-                {"provider_tier", config.provider_tier},
-                {"window_pre_ms", config.window_pre_ms},
-                {"window_post_ms", config.window_post_ms},
-                {"cooldown_ms", config.cooldown_ms},
-                {"present_threshold_ms", trig_config.present_threshold_ms},
-                {"hardware_vblank_ms", trig_config.vblank_interval_ms},
-                {"target_process", config.target_process_name},
-                {"output_dir", output_dir_utf8}
-            };
-            if (bundle_writer.open_in_dir(std::filesystem::path(config.output_dir), cfg_snap, config.redact)) {
+            const nlohmann::json cfg_snap = record_config_snapshot(config, trig_config.present_threshold_ms, trig_config.vblank_interval_ms);
+            bundle_writer.set_max_file_bytes(uint64_t{config.auto_save_max_file_mb} * 1'000'000);
+            bundle_writer.set_exclusive(is_cloud_synced(std::filesystem::path(config.output_dir))); // 遊んでいる間は、同期させない
+            if (bundle_writer.open_in_dir(std::filesystem::path(config.output_dir), cfg_snap, false, config.auto_save_keep_files)) {
                 std::cout << "[STUTTOMETER] Auto-saving session bundle enabled.\n";
             } else {
                 std::cerr << "[STUTTOMETER] Warning: Failed to open session bundle file.\n";
@@ -602,9 +645,9 @@ void GuiController::session_worker_loop(GuiConfig config) {
     }
 
     JsonReporter reporter;
-    // Declared strictly before async_writer so it outlives async_writer.stop();
-    // mutated exclusively on async_writer's single worker thread for per-trigger saves.
-    IdRemapper per_trigger_remapper;
+    // 日本語版で足した物: PC とゲームの設定の情報。記録中は async_writer の側だけで使うので、それより先に作る
+    PcInfoHistory pc_info;
+    std::atomic<bool> pc_info_busy{false};
     session_helpers::AsyncReportWriter async_writer;
     uint32_t report_count = 0;
     uint32_t loop_counter = 0;
@@ -615,9 +658,133 @@ void GuiController::session_worker_loop(GuiConfig config) {
     bool short_dpc_warned = false;
     auto last_refresh_query_tp = std::chrono::steady_clock::now();
 
+    // 日本語版で変えた所: カクつきと通信の両方で使うために、元の処理(保存・集計・一覧への追加)をここにまとめた
+    const auto deliver_report = [&](DiagnosticReport&& report, std::vector<EtwEventRecord> raw_window) {
+        const uint64_t file_qpc = get_current_qpc();
+        // Auto-save report(s) to disk asynchronously if configured
+        if (!config.output_dir.empty()) {
+            const uint32_t seq_idx = report_count;
+            const bool use_bundle = (config.auto_save_mode == AutoSaveMode::SESSION_BUNDLE);
+            const bool bundle_open = bundle_writer.is_open();
+            async_writer.enqueue([report_copy = report,
+                                  output_dir = config.output_dir,
+                                  use_bundle,
+                                  bundle_open,
+                                  seq_idx,
+                                  file_qpc,
+                                  keep_reports = config.auto_save_keep_reports,
+                                  &reporter,
+                                  &bundle_writer]() {
+                if (use_bundle) {
+                    const uint32_t part_before = bundle_writer.part();
+                    if (bundle_open && bundle_writer.is_open() && !bundle_writer.write_report(report_copy)) {
+                        std::cerr << "[STUTTOMETER] Warning: Failed to append report to session bundle.\n";
+                    }
+                    if (bundle_writer.part() != part_before) {
+                        std::cout << "[STUTTOMETER] Session bundle reached the maximum file size. Continuing in file "
+                                     + std::to_string(bundle_writer.part()) + ".\n";
+                    }
+                } else {
+                    session_helpers::save_per_trigger_reports(
+                        report_copy, std::filesystem::path(output_dir), seq_idx, file_qpc, false, reporter,
+                        "[STUTTOMETER] Warning: ", nullptr, keep_reports);
+                }
+            });
+        }
+        ++report_count;
+
+        latest_recording_.add(report, session_benchmark_.get()); // 日本語版で変えた所: 集計(session_benchmark_)にも、この中で数える
+
+        // Transfer ownership of report + raw window snapshot across thread boundary only on success
+        auto payload = std::make_unique<TriggerGuiPayload>();
+        payload->report = std::move(report);
+        payload->raw_window = std::move(raw_window);
+        if (hwnd_ && IsWindow(hwnd_)) {
+            if (PostMessage(hwnd_, WM_STUTTO_TRIGGER, 0, reinterpret_cast<LPARAM>(payload.get()))) {
+                payload.release();
+            }
+        }
+    };
+
+    // 日本語版で足した物: ゲームサーバーとの通信の遅延
+    std::unique_ptr<NetworkMonitor> network;
+    if (config.enable_network) network = std::make_unique<NetworkMonitor>(config.network_delay_ms);
+    std::optional<uint32_t> network_generation; // 集計を渡した時の番号
+    auto network_totals_tp = std::chrono::steady_clock::now();
+    const auto deliver_network = [&]() {
+        if (!network) return;
+        for (NetworkMonitor::Event& e : network->take_events()) {
+            try {
+                NetworkReportInput input;
+                input.event = std::move(e.event);
+                input.start_qpc = e.start_qpc;
+                input.start_utc = std::move(e.start_utc);
+                input.qpc_frequency = qpc_freq;
+                input.target_pid = e.target_pid;
+                input.target_process = get_process_name_by_pid(e.target_pid);
+                if (input.target_process.empty()) input.target_process = config.target_process_name; // もう終了している
+                DiagnosticReport report = make_network_report(std::move(input));
+                if (meets_min_severity(classify_severity(report.trigger), config.min_report_severity)) deliver_report(std::move(report), {});
+            } catch (const std::exception& ex) {
+                std::cerr << "[STUTTOMETER] Exception during correlation: " << ex.what() << "\n";
+            }
+        }
+    };
+    const auto update_network_totals = [&](uint32_t active_pid, bool now) {
+        if (!session_benchmark_) return;
+        const uint32_t generation = session_benchmark_->network_generation();
+        const auto tp = std::chrono::steady_clock::now();
+        if (network_generation == generation && !now && tp - network_totals_tp < std::chrono::seconds(1)) return;
+        NetworkSummary totals;
+        if (network) {
+            if (network_generation && network_generation != generation) network->clear_totals();
+            totals = network->summary();
+            if (totals.status == NetworkStatus::GameNotFound && active_pid == 0 && !engine_ptr->is_target_waiting()) totals.status = NetworkStatus::AllApps;
+        }
+        network_generation = generation;
+        network_totals_tp = tp;
+        session_benchmark_->set_network(totals, generation);
+    };
+
+    // 日本語版で足した物: PC とゲームの設定の情報。記録を始めた時とゲームが見つかった時に、全部を調べて書き直す。
+    // その後は、変わった設定が無いかを決まった間隔で調べ、変わった時だけ書き直す
+    constexpr auto PC_INFO_INTERVAL = std::chrono::seconds(5);
+    bool pc_info_started = false;
+    uint32_t pc_info_pid = 0;
+    auto pc_info_tp = std::chrono::steady_clock::now();
+    const auto check_pc_info = [&](uint32_t active_pid) {
+        if (!config.saves_pc_info() || pc_info_busy.load(std::memory_order_acquire)) return;
+        const auto tp = std::chrono::steady_clock::now();
+        const bool everything = !pc_info_started || (active_pid != 0 && active_pid != pc_info_pid);
+        if (!everything && tp - pc_info_tp < PC_INFO_INTERVAL) return;
+        pc_info_busy.store(true, std::memory_order_release); // 終わるまで、次を頼まない
+        const bool queued = async_writer.enqueue([this, &pc_info, &pc_info_busy, everything, active_pid, dir = std::filesystem::path(config.output_dir)]() {
+            struct Done {
+                std::atomic<bool>& busy;
+                ~Done() { busy.store(false, std::memory_order_release); }
+            } done{ pc_info_busy };
+            const bool display_changed = display_changed_.exchange(false, std::memory_order_acq_rel);
+            bool changed = true;
+            if (everything) pc_info.read_all(process_exe_path(active_pid));
+            else changed = pc_info.read_changing(display_changed);
+            if (changed) write_pc_info(dir, pc_info.text());
+        });
+        if (!queued) { // 保存が混み合っている。次の回に頼み直す
+            pc_info_busy.store(false, std::memory_order_release);
+            return;
+        }
+        pc_info_tp = tp;
+        if (everything) {
+            pc_info_started = true;
+            pc_info_pid = active_pid;
+        }
+    };
+
     while (!stop_worker_requested_.load(std::memory_order_relaxed)) {
         const uint64_t current_qpc = get_current_qpc();
-        session_mgr->set_target_pid(engine_ptr->active_target_pid());
+        const uint32_t active_pid = engine_ptr->active_target_pid();
+        session_mgr->set_target_pid(active_pid);
+        check_pc_info(active_pid);
         TriggerInfo trigger_info;
         uint64_t from_qpc = 0;
         uint64_t to_qpc = 0;
@@ -641,6 +808,14 @@ void GuiController::session_worker_loop(GuiConfig config) {
 
         // Off-hot-path foreground tracking (~10ms cadence) to isolate alt-tab unfocused frames
         sync_target_foreground_now(/*latch_ever_focused=*/true);
+
+        // 日本語版で足した物: ゲームサーバーとの通信の遅延
+        if (network) {
+            network->set_target(active_pid);
+            network->set_counting(!engine_ptr->is_target_in_background());
+            deliver_network();
+        }
+        update_network_totals(active_pid, false);
 
         // Live metrics update (every ~200ms)
         if (++loop_counter % gui_constants::METRICS_UPDATE_INTERVAL_LOOPS == 0 && hwnd_ && IsWindow(hwnd_)) {
@@ -755,7 +930,6 @@ void GuiController::session_worker_loop(GuiConfig config) {
                     .present_threshold_ms = live_present_thresh,
                     .hardware_vblank_ms = live_vblank_ms,
                     .provider_tier = config.provider_tier,
-                    .redact = config.redact,
                     .judder_swing_ratio = config.judder_swing_ratio,
                     .enable_transition_salience = config.enable_transition_salience,
                     .dwm_pid = session_mgr->dwm_pid(),
@@ -765,47 +939,7 @@ void GuiController::session_worker_loop(GuiConfig config) {
                 auto report = correlator.correlate(snapshot_buffer, trigger_info, qpc_freq, correlate_opts, p_ctx, drops, unpaired_evicts, ins_failures, flight_recorder.total_dropped_events());
                 guard.skip_cooldown = should_suppress_event_context(report.event_context);
 
-                // Auto-save report(s) to disk asynchronously if configured
-                if (!config.output_dir.empty()) {
-                    const uint32_t seq_idx = report_count;
-                    const bool use_bundle = (config.auto_save_mode == AutoSaveMode::SESSION_BUNDLE);
-                    const bool bundle_open = bundle_writer.is_open();
-                    async_writer.enqueue([report_copy = report,
-                                          output_dir = config.output_dir,
-                                          use_bundle,
-                                          bundle_open,
-                                          seq_idx,
-                                          current_qpc,
-                                          redact = config.redact,
-                                          &reporter,
-                                          &per_trigger_remapper,
-                                          &bundle_writer]() {
-                        if (use_bundle) {
-                            if (bundle_open && bundle_writer.is_open() && !bundle_writer.write_report(report_copy, redact)) {
-                                std::cerr << "[STUTTOMETER] Warning: Failed to append report to session bundle.\n";
-                            }
-                        } else {
-                            session_helpers::save_per_trigger_reports(
-                                report_copy, std::filesystem::path(output_dir), seq_idx, current_qpc, redact, reporter,
-                                "[STUTTOMETER] Warning: ", redact ? &per_trigger_remapper : nullptr);
-                        }
-                    });
-                }
-                ++report_count;
-
-                if (session_benchmark_) {
-                    session_benchmark_->ingest_report(report);
-                }
-
-                // Transfer ownership of report + raw window snapshot across thread boundary only on success
-                auto payload = std::make_unique<TriggerGuiPayload>();
-                payload->report = std::move(report);
-                payload->raw_window = snapshot_buffer;
-                if (hwnd_ && IsWindow(hwnd_)) {
-                    if (PostMessage(hwnd_, WM_STUTTO_TRIGGER, 0, reinterpret_cast<LPARAM>(payload.get()))) {
-                        payload.release();
-                    }
-                }
+                deliver_report(std::move(report), snapshot_buffer);
             } catch (const std::exception& ex) {
                 std::cerr << "[STUTTOMETER] Exception during correlation: " << ex.what() << "\n";
             }
@@ -824,22 +958,36 @@ void GuiController::session_worker_loop(GuiConfig config) {
     session_mgr->stop();
     session_mgr.reset();
 
+    // 日本語版で足した物: 途中の遅延があれば、記録してから終わる
+    if (network) {
+        network->stop();
+        deliver_network();
+    }
+    update_network_totals(engine_ptr->active_target_pid(), true);
+
     // Drain any queued report writes before closing the session bundle
     async_writer.stop();
 
+    std::optional<BenchmarkSummary> summary;
     if (session_benchmark_) {
         session_benchmark_->freeze_duration();
+        summary = session_benchmark_->get_summary();
+        latest_recording_.stop(*summary);
     }
 
     if (bundle_writer.is_open()) {
-        if (session_benchmark_) {
-            // Pass unredacted summary so SessionBundleWriter::write_summary remaps target_pid
-            // through the shared session IdRemapper (aligning summary.target_pid with reports[]).
-            bundle_writer.write_summary(session_benchmark_->get_summary(false));
+        if (summary) {
+            bundle_writer.write_summary(*summary);
         } else {
             bundle_writer.write_cli_summary(report_count, 0.0);
         }
         bundle_writer.close();
+    }
+
+    // 日本語版で足した物: PC とゲームの設定の情報を、停止した時の値に書き直す
+    if (pc_info_started) {
+        pc_info.read_last(display_changed_.exchange(false, std::memory_order_acq_rel));
+        write_pc_info(std::filesystem::path(config.output_dir), pc_info.text());
     }
 
     finish_session_idle();

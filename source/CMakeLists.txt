@@ -74,11 +74,44 @@ FetchContent_MakeAvailable(nlohmann_json CLI11)
 # ------------------------------------------------------------------------------
 # Core Library: stuttometer_core
 # ------------------------------------------------------------------------------
+# 画面に表示する文(lang/*.json)。exe の中にも入れておき、lang フォルダが無くても動くようにする。
+# (Stuttometer（勝手に！）日本語版 で追加した部分)
+set(STUTTO_LANG_DIR "${CMAKE_CURRENT_SOURCE_DIR}/lang")
+set(STUTTO_LANG_IDS "ja,en")
+set(STUTTO_LANG_CPP "${CMAKE_CURRENT_BINARY_DIR}/generated/lang_embedded.cpp")
+file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/generated")
+add_custom_command(
+  OUTPUT "${STUTTO_LANG_CPP}"
+  COMMAND ${CMAKE_COMMAND} "-DLANG_DIR=${STUTTO_LANG_DIR}" "-DLANG_IDS=${STUTTO_LANG_IDS}" "-DOUT=${STUTTO_LANG_CPP}"
+          -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedLanguages.cmake"
+  DEPENDS
+    "${STUTTO_LANG_DIR}/ja.json"
+    "${STUTTO_LANG_DIR}/en.json"
+    "${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedLanguages.cmake"
+  COMMENT "Embedding language files (lang/*.json)"
+  VERBATIM
+)
+# 組み立てた exe の隣にも lang フォルダを置く。テストも、配布する時と同じ形(ファイルから読み込む形)で動く。
+add_custom_target(stuttometer_lang_files ALL
+  COMMAND ${CMAKE_COMMAND} -E copy_directory "${STUTTO_LANG_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/lang"
+  COMMENT "Copying language files next to the executables"
+  VERBATIM
+)
+
 add_library(stuttometer_core STATIC
+  src/i18n.cpp
+  src/ui_text.cpp
+  ${STUTTO_LANG_CPP}
   src/flight_recorder.cpp
   src/etw_session.cpp
   src/trigger_engine.cpp
   src/session_benchmark.cpp
+  src/save_dir.cpp
+  src/pc_info.cpp
+  src/ai_text.cpp
+  src/network_analyzer.cpp
+  src/network_monitor.cpp
+  src/network_report.cpp
   src/session_bundle.cpp
   src/correlator.cpp
   src/json_reporter.cpp
@@ -111,13 +144,20 @@ target_link_libraries(stuttometer_core
     advapi32
     psapi
     user32
+    setupapi
   PRIVATE
     tdh
+    iphlpapi
+    cfgmgr32
+    powrprof
+    shell32
+    ole32
     CLI11::CLI11
 )
 
 target_compile_features(stuttometer_core PUBLIC cxx_std_20)
 stuttometer_apply_warnings(stuttometer_core)
+add_dependencies(stuttometer_core stuttometer_lang_files)
 
 # ------------------------------------------------------------------------------
 # Main Executable (CLI): stuttometer
@@ -146,7 +186,11 @@ add_executable(stuttometer_gui WIN32
   src/gui/gui_state.cpp
   src/gui/dark_controls.cpp
   src/gui/gui_helpers.cpp
+  src/gui/scroll_view.cpp
   src/gui/export_utils.cpp
+  src/gui/save_notice.cpp
+  src/gui/print_screen.cpp
+  src/gui/single_instance.cpp
   src/gui/settings_dialog.cpp
   src/gui/gui_controller.cpp
   src/gui/card_renderer.cpp
@@ -400,6 +444,7 @@ add_executable(test_gui_helpers
   src/gui/theme.cpp
   src/gui/dark_controls.cpp
   src/gui/gui_helpers.cpp
+  src/gui/scroll_view.cpp
 )
 target_include_directories(test_gui_helpers
   PRIVATE
@@ -424,3 +469,80 @@ set_tests_properties(test_gui_helpers PROPERTIES TIMEOUT 30)
 
 
 
+
+# 言語ファイルの検査(Stuttometer（勝手に！）日本語版 で追加した部分)
+add_executable(test_i18n
+  tests/test_i18n.cpp
+  tests/scenario_reports.cpp
+)
+target_link_libraries(test_i18n PRIVATE stuttometer_core)
+stuttometer_apply_warnings(test_i18n)
+add_test(NAME test_i18n COMMAND test_i18n)
+set_tests_properties(test_i18n PROPERTIES TIMEOUT 30)
+
+# 日本語版で足した部分と、変えた動きの検査
+add_executable(test_edition
+  tests/test_edition.cpp
+  tests/scenario_reports.cpp
+)
+target_link_libraries(test_edition PRIVATE stuttometer_core)
+stuttometer_apply_warnings(test_edition)
+add_test(NAME test_edition COMMAND test_edition)
+set_tests_properties(test_edition PROPERTIES TIMEOUT 60)
+
+# 「AI 用にコピー」の文の検査(日本語版で追加)
+add_executable(test_ai_text
+  tests/test_ai_text.cpp
+  tests/scenario_reports.cpp
+)
+target_link_libraries(test_ai_text PRIVATE stuttometer_core)
+stuttometer_apply_warnings(test_ai_text)
+add_test(NAME test_ai_text COMMAND test_ai_text)
+set_tests_properties(test_ai_text PROPERTIES TIMEOUT 60)
+
+# 通信の遅延と中断の記録の検査(日本語版で追加)。本物の通信は使わない
+add_executable(test_network
+  tests/test_network.cpp
+)
+target_link_libraries(test_network PRIVATE stuttometer_core)
+stuttometer_apply_warnings(test_network)
+add_test(NAME test_network COMMAND test_network)
+set_tests_properties(test_network PROPERTIES TIMEOUT 60)
+
+# 画面を測る道具(日本語版で追加)。窓を開くので ctest には登録しない。
+# 見えない画面の上で動かす: tools/quiet_run test_screens.exe <結果を入れるフォルダ>
+if(MSVC)
+  add_executable(test_screens
+    tests/test_screens.cpp
+    tests/screen_probe.cpp
+    tests/scenario_reports.cpp
+    src/gui/sound_cues.cpp
+    src/gui/theme.cpp
+    src/gui/gui_state.cpp
+    src/gui/dark_controls.cpp
+    src/gui/gui_helpers.cpp
+    src/gui/scroll_view.cpp
+    src/gui/export_utils.cpp
+    src/gui/save_notice.cpp
+    src/gui/print_screen.cpp
+    src/gui/single_instance.cpp
+    src/gui/settings_dialog.cpp
+    src/gui/gui_controller.cpp
+    src/gui/card_renderer.cpp
+    src/gui/osd_toast.cpp
+    src/gui/benchmark_view.cpp
+  )
+  set_source_files_properties(tests/screen_probe.cpp PROPERTIES COMPILE_DEFINITIONS SCREEN_PROBE_IMPLEMENTATION)
+  target_include_directories(test_screens PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/gui
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests
+  )
+  target_compile_options(test_screens PRIVATE /FIscreen_probe.hpp)
+  target_link_libraries(test_screens PRIVATE
+    stuttometer_core user32 gdi32 gdiplus comctl32 comdlg32 dwmapi uxtheme shell32 winmm advapi32 psapi ole32
+  )
+  target_link_options(test_screens PRIVATE
+    "/manifestdependency:type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'"
+  )
+  stuttometer_apply_warnings(test_screens)
+endif()

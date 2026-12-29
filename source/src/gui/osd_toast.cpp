@@ -1,15 +1,13 @@
 #include "osd_toast.hpp"
 #include "gui_helpers.hpp"
 #include "theme.hpp"
-#include "gui_string_utils.hpp"
-#include "stuttometer/internal/redaction_utils.hpp"
+#include "stuttometer/i18n.hpp"
+#include "stuttometer/ui_text.hpp"
 #include "stuttometer/internal/gui_constants.hpp"
 
 #include <mutex>
 #include <algorithm>
 #include <cmath>
-#include <sstream>
-#include <iomanip>
 
 namespace stuttometer::gui {
 
@@ -140,6 +138,8 @@ void OsdToast::recreate_fonts(UINT dpi) noexcept {
         if (dpi == 0) dpi = 96;
         current_dpi_ = dpi;
         font_scale_ = g_ui_scale;
+        font_language_ = i18n::generation();
+        const wchar_t* face = i18n::current_language().font.c_str();
 
         if (font_title_) { DeleteObject(font_title_); font_title_ = nullptr; }
         if (font_main_)  { DeleteObject(font_main_);  font_main_  = nullptr; }
@@ -147,13 +147,13 @@ void OsdToast::recreate_fonts(UINT dpi) noexcept {
 
         font_title_ = CreateFontW(-scale_px(13, dpi), 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
                                   DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-                                  CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+                                  CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, face);
         font_main_  = CreateFontW(-scale_px(11, dpi), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
                                   DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-                                  CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+                                  CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, face);
         font_sub_   = CreateFontW(-scale_px(10, dpi), 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
                                   DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-                                  CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+                                  CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, face);
     } catch (...) {
     }
 }
@@ -246,7 +246,7 @@ void OsdToast::show(const DiagnosticReport& report, uint32_t duration_ms, OsdPos
             return;
         }
 
-        // Populate OsdToastData respecting redaction
+        // Populate OsdToastData
         current_data_.source = report.trigger.source;
         current_data_.glitch_count = report.trigger.glitch_count;
         current_data_.duration_ms = report.trigger.duration_ms;
@@ -255,9 +255,7 @@ void OsdToast::show(const DiagnosticReport& report, uint32_t duration_ms, OsdPos
         current_data_.hardware_vblank_ms = report.hardware_vblank_ms;
         current_data_.trigger = report.trigger;
 
-        if (report.redacted) {
-            current_data_.process_name = "Process_REDACTED";
-        } else if (!report.target_process.empty()) {
+        if (!report.target_process.empty()) {
             current_data_.process_name = report.target_process;
         } else if (report.trigger.source == TriggerSource::AUDIO_GLITCH) {
             current_data_.process_name = "System Audio";
@@ -267,20 +265,13 @@ void OsdToast::show(const DiagnosticReport& report, uint32_t duration_ms, OsdPos
             current_data_.process_name = "System-Wide";
         }
 
-        if (report.redacted || report.attribution_redacted) {
-            current_data_.culprit = get_redacted_module_name(report.attribution_process, true);
-        } else {
-            current_data_.culprit = report.attribution_process.empty() ? "Unattributed" : report.attribution_process;
-        }
+        current_data_.culprit = report.attribution_process.empty() ? "Unattributed" : report.attribution_process;
 
+        current_data_.hypothesis.clear();
         if (!report.diagnoses.empty()) {
+            current_data_.hypothesis = report.diagnoses[0].hypothesis;
             current_data_.confidence = report.diagnoses[0].confidence;
-            std::string sum = report.diagnoses[0].summary;
-            if (report.redacted || report.attribution_redacted) {
-                const auto ids = collect_report_ids(report);
-                sum = redact_diagnosis_summary(report, report.diagnoses[0], ids);
-            }
-            current_data_.summary = std::move(sum);
+            current_data_.summary = report.diagnoses[0].summary;
         } else {
             current_data_.confidence = 0.0;
             current_data_.summary = "No diagnosis hypothesis";
@@ -361,7 +352,7 @@ void OsdToast::update_position(OsdPosition position, uint32_t target_pid) noexce
         }
 
         UINT dpi = query_monitor_dpi(hMon, hwnd_);
-        if (dpi != current_dpi_ || font_scale_ != g_ui_scale) {
+        if (dpi != current_dpi_ || font_scale_ != g_ui_scale || font_language_ != i18n::generation()) {
             recreate_fonts(dpi);
         }
 
@@ -417,7 +408,12 @@ void OsdToast::render(HDC hdc, const RECT& rc) noexcept {
         MetricSeverity sev = classify_severity(current_data_.trigger, vblank_ref);
         COLORREF col_severity = get_severity_color(sev);
         HBRUSH br_stripe = get_severity_brush(sev);
-        std::wstring attr_tag = attribution_display_label(current_data_.attribution);
+        std::wstring attr_tag = ui::attribution_name(current_data_.attribution);
+        auto text_width = [&mem_dc](const std::wstring& text) {
+            SIZE size{};
+            GetTextExtentPoint32W(mem_dc, text.c_str(), static_cast<int>(text.size()), &size);
+            return static_cast<int>(size.cx);
+        };
 
         UINT dpi = current_dpi_ > 0 ? current_dpi_ : 96;
         int stripe_w = scale_px(5, dpi);
@@ -429,7 +425,6 @@ void OsdToast::render(HDC hdc, const RECT& rc) noexcept {
         int r2_bot = scale_px(52, dpi);
         int r3_top = scale_px(54, dpi);
         int r3_bot = scale_px(74, dpi);
-        int callout_w = scale_px(156, dpi);
 
         // Fill background (cached brush)
         FillRect(mem_dc, &rc, br_bg_);
@@ -450,20 +445,23 @@ void OsdToast::render(HDC hdc, const RECT& rc) noexcept {
         HFONT prev_font = static_cast<HFONT>(SelectObject(mem_dc, font_title_));
         SetTextColor(mem_dc, col_text_pri);
 
-        std::wstring proc_w = utf8_to_wide(current_data_.process_name);
-        RECT rc_proc = { pad_left, r1_top, (std::max)(pad_left, width - pad_right - callout_w - scale_px(8, dpi)), r1_bot };
-        DrawTextW(mem_dc, proc_w.c_str(), -1, &rc_proc, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
-
         // Nit 2 Fix: OSD Duration Display for Audio Glitch vs Stutter
         std::wstring callout_str;
         if (current_data_.source == TriggerSource::AUDIO_GLITCH) {
             uint32_t cnt = current_data_.glitch_count > 0 ? current_data_.glitch_count : 1;
-            callout_str = L"AUDIO GLITCH (x" + std::to_wstring(cnt) + L")";
+            callout_str = trf("toast.audio", { { "count", cnt } });
+        } else if (current_data_.source == TriggerSource::NETWORK) { // 日本語版で足した物
+            callout_str = trf(current_data_.glitch_count > 0 ? "toast.network_interruption" : "toast.network_delay",
+                              { { "ms", current_data_.duration_ms, 1 } });
         } else {
-            std::wstringstream dss;
-            dss << std::fixed << std::setprecision(1) << current_data_.duration_ms << L" ms STUTTER";
-            callout_str = dss.str();
+            callout_str = trf("toast.stutter", { { "ms", current_data_.duration_ms, 1 } });
         }
+        // 右の文の幅を測って、残りをアプリの名前に使う(名前が切れにくいように)
+        const int callout_w = text_width(callout_str) + scale_px(2, dpi);
+
+        std::wstring proc_w = ui::part_name(current_data_.process_name);
+        RECT rc_proc = { pad_left, r1_top, (std::max)(pad_left, width - pad_right - callout_w - scale_px(8, dpi)), r1_bot };
+        DrawTextW(mem_dc, proc_w.c_str(), -1, &rc_proc, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
 
         SetTextColor(mem_dc, col_severity);
         RECT rc_callout = { width - callout_w - pad_right, r1_top, width - pad_right, r1_bot };
@@ -473,13 +471,19 @@ void OsdToast::render(HDC hdc, const RECT& rc) noexcept {
         SelectObject(mem_dc, font_main_);
         SetTextColor(mem_dc, col_text_sec);
 
-        std::wstring diag_w;
-        if (!current_data_.culprit.empty() && current_data_.culprit != "Unattributed") {
-            diag_w = utf8_to_wide(current_data_.culprit) + L": ";
-        }
-        diag_w += utf8_to_wide(current_data_.summary);
-
         RECT rc_diag = { pad_left, r2_top, width - pad_right, r2_bot };
+        const std::wstring summary = ui::short_summary(current_data_.hypothesis, current_data_.summary);
+        const std::wstring cause = current_data_.hypothesis.empty() ? summary : ui::cause_name(current_data_.hypothesis);
+        const bool has_name = !current_data_.culprit.empty() && current_data_.culprit != "Unattributed";
+        const auto with_name = [&](const std::wstring& body) {
+            return has_name ? trf("toast.cause", { { "name", ui::part_name(current_data_.culprit) }, { "summary", body } }) : body;
+        };
+        // 途中で切れないように、1行に収まる物のうち、一番くわしい物を表示する
+        std::wstring diag_w;
+        for (const std::wstring& candidate : { with_name(summary), summary, with_name(cause), cause }) {
+            diag_w = candidate;
+            if (text_width(diag_w) <= rc_diag.right - rc_diag.left) break;
+        }
         DrawTextW(mem_dc, diag_w.c_str(), -1, &rc_diag, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
 
         // Row 3: Attribution Tag pill (Left) + Confidence (Right)
@@ -491,9 +495,8 @@ void OsdToast::render(HDC hdc, const RECT& rc) noexcept {
         DrawTextW(mem_dc, attr_tag.c_str(), -1, &rc_tag, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
 
         if (current_data_.confidence > 0.0) {
-            std::wstringstream css;
-            css << std::fixed << std::setprecision(0) << std::round(current_data_.confidence * 100.0) << L"% CONF";
-            std::wstring conf_str = css.str();
+            std::wstring conf_str = trf("toast.confidence", {
+                { "percent", static_cast<int>(std::lround(current_data_.confidence * 100.0)) } });
 
             SetTextColor(mem_dc, col_text_sec);
             RECT rc_conf = { width - pad_right - conf_w, r3_top, width - pad_right, r3_bot };

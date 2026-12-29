@@ -48,6 +48,13 @@ enum class AutoSaveMode : uint8_t {
     SESSION_BUNDLE = 1
 };
 
+// 日本語版で足した物: PC とゲームの設定の情報を保存してよいか(初めて起動した時に、利用者に聞く)
+enum class PcInfoConsent : uint8_t {
+    NOT_ASKED = 0,
+    YES = 1,
+    NO = 2
+};
+
 struct TriggerConfig;
 
 struct GuiConfig {
@@ -80,13 +87,34 @@ struct GuiConfig {
     uint32_t mem_trim_threshold_mb{4};
     uint32_t mem_physical_latency_us{1000};
 
-    // Session Filters & Redaction & Auto-Save
+    // Session Filters & Auto-Save
     uint32_t target_pid{0};
     std::string target_process_name;
     std::string browsed_target_process_name;
-    bool redact{false};
     std::wstring output_dir;
     AutoSaveMode auto_save_mode{AutoSaveMode::PER_TRIGGER};
+
+    // 日本語版で足した物: output_dir が、初めの保存先(「ドキュメント」の「Stuttometer」フォルダ)か。
+    // 「ドキュメント」の場所は後から変わる事があるので、この時は、起動するたびに場所を調べる。
+    // 設定ファイルには gui_state.cpp で書く。
+    bool auto_save_default_dir{false};
+
+    // 日本語版で足した物: 自動で保存するファイル1個の最大サイズ(MB)と、保持するファイル数。
+    // 保存する記録の中の設定の写しを変えないため、serialize_gui_settings_to_json には入れず、
+    // 設定ファイルには gui_state.cpp で書く。
+    uint32_t auto_save_max_file_mb{25};
+    uint32_t auto_save_keep_files{20};    // 記録1回ごとの時
+    uint32_t auto_save_keep_reports{100}; // カクつき1件ごとの時
+
+    // 日本語版で足した物: PC とゲームの設定の情報を、記録と同じフォルダに保存してよいか。
+    // 記録を自動で保存しない時は、保存しない。設定ファイルには gui_state.cpp で書く。
+    PcInfoConsent pc_info_consent{PcInfoConsent::NOT_ASKED};
+    [[nodiscard]] bool saves_pc_info() const noexcept { return pc_info_consent == PcInfoConsent::YES && !output_dir.empty(); }
+
+    // 日本語版で足した物: ゲームサーバーとの通信の遅延と中断も記録するか。
+    // 応答が、通常よりこの時間(ミリ秒)以上遅い時に記録する。設定ファイルには gui_state.cpp で書く。
+    bool enable_network{true};
+    uint32_t network_delay_ms{150};
 
     // Frame Pacing & Dynamic Relative Trigger configuration
     FrameTriggerMode frame_trigger_mode{FrameTriggerMode::HYBRID};
@@ -169,6 +197,11 @@ void deserialize_gui_settings_from_json(
     std::string& out_last_target_process,
     std::string& out_browsed_target_process_name
 );
+
+// 日本語版で足した物: 記録に入れる、設定の写し。
+// 個人情報(ユーザー名・ファイルの場所)は入れない。保存先の場所には、Windows のユーザー名が含まれる事が多い。
+[[nodiscard]] nlohmann::json record_config_snapshot(const GuiConfig& config, double present_threshold_ms, double hardware_vblank_ms); // 自動で保存する記録
+[[nodiscard]] nlohmann::json export_config_snapshot(const GuiConfig& config);                                                         // 「記録をコピー」「記録を保存」
 
 // 7-parameter overload preserving backwards compatibility with call sites passing 7 arguments
 inline void deserialize_gui_settings_from_json(

@@ -2,6 +2,7 @@
 #include "theme.hpp"
 #include "gui_state.hpp"
 #include "gui_helpers.hpp"
+#include "stuttometer/i18n.hpp"
 
 #include <algorithm>
 #include <string>
@@ -349,8 +350,8 @@ LRESULT CALLBACK HeaderSubclassProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
                 Header_GetItem(hwnd, i, &hdi);
 
                 RECT text_rc = item_rc;
-                text_rc.left += scale_dpi(8);
-                text_rc.right -= scale_dpi(8);
+                text_rc.left += scale_dpi(i == 0 ? 2 : 8);  // 番号の列は幅が狭いので、余白を小さくする
+                text_rc.right -= scale_dpi(i == 0 ? 2 : 4);
 
                 UINT uFormat = DT_LEFT;
                 if (hdi.fmt & HDF_RIGHT) {
@@ -412,19 +413,21 @@ LRESULT CALLBACK ListViewSubclassProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARA
 
                     std::wstring title_str;
                     std::wstring subtitle_str;
+                    std::wstring note_str; // 始める前にだけ表示する、フレーム生成の注意
 
                     if (is_capturing) {
-                        title_str = L"Actively Monitoring for Stutters...";
-                        subtitle_str = L"Trace buffers recording. Stutter events and root-cause diagnoses will appear here when detected.";
+                        title_str = tr("list.empty_running_title");
+                        subtitle_str = tr("list.empty_running_text");
                     } else if (is_starting) {
-                        title_str = L"Starting Trace Sessions...";
-                        subtitle_str = L"Initializing kernel and user ETW event providers...";
+                        title_str = tr("list.empty_starting_title");
+                        subtitle_str = tr("list.empty_starting_text");
                     } else if (is_stopping) {
-                        title_str = L"Stopping Trace Sessions...";
-                        subtitle_str = L"Flushing in-flight buffers and stopping trace sessions...";
+                        title_str = tr("list.empty_stopping_title");
+                        subtitle_str = tr("list.empty_stopping_text");
                     } else {
-                        title_str = L"No Stutter Events Detected";
-                        subtitle_str = L"Click 'Start' or press " + format_hotkey_display(g_hotkey_mods, g_hotkey_vk) + L" to monitor frame drops and ETW telemetry.";
+                        title_str = tr("list.empty_idle_title");
+                        subtitle_str = trf("list.empty_idle_text", { { "key", format_hotkey_display(g_hotkey_mods, g_hotkey_vk) } });
+                        note_str = tr("list.empty_fg");
                     }
 
                     // Watermark Title (centered vertically without decorative circle pip)
@@ -442,6 +445,12 @@ LRESULT CALLBACK ListViewSubclassProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARA
                     r_sub.top = r_title.bottom + scale_dpi(4);
                     r_sub.bottom = r_sub.top + scale_dpi(20);
                     DrawTextW(hdc, subtitle_str.c_str(), -1, &r_sub, DT_CENTER | DT_SINGLELINE | DT_NOPREFIX);
+                    if (!note_str.empty()) {
+                        RECT r_note = client_rc;
+                        r_note.top = r_sub.bottom + scale_dpi(4);
+                        r_note.bottom = r_note.top + scale_dpi(20);
+                        DrawTextW(hdc, note_str.c_str(), -1, &r_note, DT_CENTER | DT_SINGLELINE | DT_NOPREFIX);
+                    }
 
                     SelectObject(hdc, old_font);
                     EndPaint(hwnd, &ps);

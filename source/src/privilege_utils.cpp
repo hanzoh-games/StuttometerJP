@@ -540,6 +540,7 @@ uint32_t resolve_process_name_to_pid(const std::string& process_name) {
     // Pass 1: Iterate snapshot and test exact/normalized match immediately
     do {
         if (pe.th32ProcessID == 0 || pe.th32ProcessID == 4) continue;
+        if (pe.cntThreads == 0) continue; // 終了したのに一覧に残っている物(スレッドが1つも無い)は、対象にしない
 
         if (matches_process_name(utf16_to_utf8(pe.szExeFile), clean_name)) {
             resolved_pid = pe.th32ProcessID;

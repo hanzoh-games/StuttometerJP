@@ -13,6 +13,9 @@ void copy_selected_report_card(HWND hwnd);
 // Export Visual Stutter Card of the currently selected stutter report to PNG file via SaveFileDialog
 void export_selected_report_card(HWND hwnd);
 
+// 日本語版で足した物: 一番新しい1回の記録・PC とゲームの設定の情報・AI へのプロンプトを、1つの文にしてコピーする
+void copy_for_ai(HWND hwnd);
+
 // Copy entire in-memory session (all reports + BenchmarkSummary) as JSON to clipboard
 void copy_session_bundle(HWND hwnd);
 

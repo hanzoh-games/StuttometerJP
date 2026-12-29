@@ -1,5 +1,7 @@
 #include "gui_helpers.hpp"
+#include "scroll_view.hpp"
 #include "theme.hpp"
+#include "stuttometer/i18n.hpp"
 #include "stuttometer/privilege_utils.hpp"
 #include <commdlg.h>
 
@@ -181,28 +183,13 @@ RECT compute_centered_dialog_rect(HWND parent, int base_w, int base_h, DWORD dwS
     UINT dpi = parent ? GetDpiForWindow(parent) : 96;
     if (dpi == 0) dpi = 96;
 
-    int client_w = scale_px(base_w, dpi);
-    int client_h = scale_px(base_h, dpi);
-
-    RECT rc = { 0, 0, client_w, client_h };
-    AdjustWindowRectExForDpi(&rc, dwStyle, FALSE, dwExStyle, dpi);
-    int outer_w = rc.right - rc.left;
-    int outer_h = rc.bottom - rc.top;
-
-    RECT rc_work{};
-    HMONITOR hMon = parent ? MonitorFromWindow(parent, MONITOR_DEFAULTTONEAREST) : nullptr;
-    MONITORINFO mi{};
-    mi.cbSize = sizeof(mi);
-    if (hMon && GetMonitorInfoW(hMon, &mi)) {
-        rc_work = mi.rcWork;
-    } else {
-        SystemParametersInfoW(SPI_GETWORKAREA, 0, &rc_work, 0);
-    }
-
-    int work_w = rc_work.right - rc_work.left;
-    int work_h = rc_work.bottom - rc_work.top;
-    if (outer_h > work_h - 20) outer_h = work_h - 20;
-    if (outer_w > work_w - 20) outer_w = work_w - 20;
+    // 画面に収まらない時は、画面の大きさまで縮めて、縦と横のスクロールで表示する
+    const RECT rc_work = work_area_of(parent);
+    const SIZE outer = fit_window_size(scale_px(base_w, dpi), scale_px(base_h, dpi), dwStyle, dwExStyle, dpi, rc_work);
+    const int outer_w = outer.cx;
+    const int outer_h = outer.cy;
+    const int work_w = rc_work.right - rc_work.left;
+    const int work_h = rc_work.bottom - rc_work.top;
 
     int pos_x = rc_work.left + (work_w - outer_w) / 2;
     int pos_y = rc_work.top + (work_h - outer_h) / 2;
@@ -231,6 +218,7 @@ std::optional<int> run_modal_message_loop(HWND hDlg, HWND hParent) noexcept {
     UpdateWindow(hDlg);
 
     MSG msg{};
+    HWND last_focus = nullptr;
     while (IsWindow(hDlg) && GetMessageW(&msg, NULL, 0, 0) > 0) {
         if (hParent && !IsWindow(hParent)) {
             DestroyWindow(hDlg);
@@ -241,7 +229,12 @@ std::optional<int> run_modal_message_loop(HWND hDlg, HWND hParent) noexcept {
             DispatchMessageW(&msg);
         }
         if (!IsWindow(hDlg)) break;
+        if (const HWND focus = GetFocus(); focus != last_focus) {
+            last_focus = focus;
+            scroll_view_reveal(hDlg, focus);
+        }
     }
+    scroll_view_forget(hDlg);
 
     if (IsWindow(hDlg)) {
         DestroyWindow(hDlg);
@@ -290,6 +283,18 @@ bool copy_utf8_to_clipboard(HWND hwnd, const std::string& utf8_text) {
         CloseClipboard();
     }
     return ok;
+}
+
+std::wstring save_filter(std::string_view key, const wchar_t* pattern) {
+    std::wstring filter = tr(key);
+    filter += L'\0';
+    filter += pattern;
+    filter += L'\0';
+    filter += tr("file.all");
+    filter += L'\0';
+    filter += L"*.*";
+    filter += L'\0';
+    return filter;
 }
 
 bool prompt_save_file(HWND hwnd, const wchar_t* filter, const wchar_t* def_ext, wchar_t (&buf)[MAX_PATH]) noexcept {

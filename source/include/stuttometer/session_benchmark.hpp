@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 #include <deque>
+#include <optional>
 #include <unordered_map>
 #include <mutex>
 #include "constants.hpp"
@@ -152,9 +153,12 @@ struct BenchmarkSummary {
     double estimated_binding_floor_ms{0.0};
     BindingFloorSource binding_floor_source{BindingFloorSource::NONE};
     PeriodicTrend periodic_trend{};
+    std::optional<NetworkSummary> network; // 日本語版で足した物: 通信の遅延(まだ何も測っていない時は空)
 
     std::string to_json() const;
-    std::string to_markdown() const;
+    // 日本語版で足した物: counted_again = 保存した1件ずつの記録から数え直したまとめ。
+    // 記録に残らない物(フレーム数・FPS・小さなカクつきの数)は、書かない
+    std::string to_markdown(bool counted_again = false) const;
 };
 
 namespace benchmark_detail {
@@ -201,6 +205,11 @@ public:
         double effective_mult,
         double effective_delta
     ) noexcept;
+
+    // 日本語版で足した物: 通信の遅延の、測った値(件数は、ingest_report で数える)。
+    // 「リセット」や対象の変更で集計をやり直すと、generation が変わる。前の集計の値は受け取らない。
+    [[nodiscard]] uint32_t network_generation() const noexcept { return network_generation_.load(std::memory_order_acquire); }
+    void set_network(const NetworkSummary& totals, uint32_t generation);
 
     BenchmarkSummary get_summary(bool redact = false) const;
     void freeze_duration() noexcept;
@@ -297,6 +306,10 @@ private:
     std::deque<uint64_t> spike_timestamps_qpc_;
     std::atomic<uint64_t> spike_timestamps_epoch_{0};
     std::string target_process_;
+    // 日本語版で足した物: 通信の遅延(attribution_mutex_ で守る)
+    std::atomic<uint32_t> network_generation_{0};
+    std::optional<NetworkSummary> network_;
+    NetworkSummary network_counts_; // 記録した件数だけを使う
 };
 
 } // namespace stuttometer

@@ -75,7 +75,6 @@ nlohmann::json serialize_gui_settings_to_json(
     j["smi_threshold_manual"] = config.smi_threshold_manual;
     j["provider_tier"] = config.provider_tier;
     j["enable_audio_glitch"] = config.enable_audio;
-    j["enable_pii_redaction"] = config.redact;
     j["enable_osd"] = config.enable_osd;
     j["osd_duration_ms"] = config.osd_duration_ms;
 
@@ -126,6 +125,24 @@ nlohmann::json serialize_gui_settings_to_json(
     j["browsed_target_process_name"] = browsed_target_process_name;
     j["ui_scale"] = config.ui_scale;
 
+    return j;
+}
+
+nlohmann::json record_config_snapshot(const GuiConfig& config, double present_threshold_ms, double hardware_vblank_ms) {
+    return {
+        {"provider_tier", config.provider_tier},
+        {"window_pre_ms", config.window_pre_ms},
+        {"window_post_ms", config.window_post_ms},
+        {"cooldown_ms", config.cooldown_ms},
+        {"present_threshold_ms", present_threshold_ms},
+        {"hardware_vblank_ms", hardware_vblank_ms},
+        {"target_process", config.target_process_name}
+    };
+}
+
+nlohmann::json export_config_snapshot(const GuiConfig& config) {
+    nlohmann::json j = serialize_gui_settings_to_json(config, 0, 0, false);
+    j.erase("auto_save_dir");
     return j;
 }
 
@@ -200,10 +217,6 @@ void deserialize_gui_settings_from_json(
 
         if (j.contains("enable_audio_glitch") && j["enable_audio_glitch"].is_boolean()) {
             out_config.enable_audio = j["enable_audio_glitch"].get<bool>();
-        }
-
-        if (j.contains("enable_pii_redaction") && j["enable_pii_redaction"].is_boolean()) {
-            out_config.redact = j["enable_pii_redaction"].get<bool>();
         }
 
         if (j.contains("window_pre_ms") && j["window_pre_ms"].is_number()) {

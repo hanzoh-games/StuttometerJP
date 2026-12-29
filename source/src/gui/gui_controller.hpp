@@ -1,5 +1,6 @@
 #pragma once
 
+#include "stuttometer/ai_text.hpp"
 #include "stuttometer/flight_recorder.hpp"
 #include "stuttometer/trigger_engine.hpp"
 #include "stuttometer/session_benchmark.hpp"
@@ -121,6 +122,23 @@ public:
         return s == GuiSessionState::RUNNING || s == GuiSessionState::DEGRADED_USER_ONLY || s == GuiSessionState::DEGRADED_KERNEL_ONLY || s == GuiSessionState::STARTING;
     }
 
+    // 日本語版で足した物: 保存先を wanted にしている時に、実際に保存するフォルダ。
+    // 前に記録を始めた時に wanted に書き込めなかった場合だけ、wanted と違う場所になる。
+    [[nodiscard]] std::wstring save_dir_in_use(const std::wstring& wanted) const;
+    // 記録を始める時に、保存先を書き込めるフォルダにする(書き込めない時だけ変えて、知らせを出す)
+    void use_writable_save_dir(GuiConfig& config);
+
+    // 日本語版で足した物: PC とゲームの設定の情報。利用者が保存してよいと答えた時だけ動く。
+    // 今すぐ調べて、記録と同じフォルダに保存する
+    void save_pc_info_now(GuiConfig config);
+    // 最後に保存した文(起動した後にまだ調べていない時は、保存してあるファイルを読む。それも無い時は、今調べる)。保存しない設定の時は空
+    [[nodiscard]] std::wstring pc_info_text(const GuiConfig& config);
+    // 画面の設定が変わったという知らせが、Windows から来た
+    void note_display_changed() noexcept { display_changed_.store(true, std::memory_order_release); }
+
+    // 日本語版で足した物: このアプリを起動した後の、一番新しい1回の記録。「AI 用にコピー」で使う
+    [[nodiscard]] LatestRecording& latest_recording() noexcept { return latest_recording_; }
+
     std::shared_ptr<SessionBenchmark> get_session_benchmark() const noexcept {
         return session_benchmark_;
     }
@@ -148,6 +166,7 @@ private:
     void session_worker_loop(GuiConfig config);
     void finish_session_idle(bool stop_watcher = false) noexcept;
     void refresh_display_timing_for_pid(uint32_t pid) noexcept;
+    void write_pc_info(const std::filesystem::path& dir, std::wstring text);
     void sync_target_foreground_for_engine(TriggerEngine* engine, uint32_t target_pid, bool latch_ever_focused = true) noexcept;
     void post_state_change_locked(GuiSessionState s) noexcept {
         if (hwnd_ && IsWindow(hwnd_)) {
@@ -166,6 +185,18 @@ private:
     std::atomic<uint64_t> gui_activated_seq_{0};
     std::atomic<bool> is_enumerating_{false};
     std::atomic<bool> cancel_enumeration_{false};
+
+    // 日本語版で足した物: 書き込めなかった保存先と、代わりに保存したフォルダ(書き込めた時は、どちらも空)
+    mutable std::mutex save_dir_mutex_;
+    std::wstring unwritable_save_dir_;
+    std::wstring spare_save_dir_;
+
+    // 日本語版で足した物: 最後に保存した、PC とゲームの設定の情報の文
+    std::mutex pc_info_mutex_;
+    std::wstring pc_info_text_;
+    std::atomic<bool> display_changed_{false};
+
+    LatestRecording latest_recording_; // 日本語版で足した物
 
     std::thread session_thread_;
     std::thread process_enum_thread_;

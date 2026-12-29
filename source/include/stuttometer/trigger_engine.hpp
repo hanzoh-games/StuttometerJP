@@ -21,7 +21,8 @@ enum class TriggerSource : uint8_t {
     MANUAL                = 3,
     KERNEL_FRAME_STALL    = 4,
     DWM_GLITCH            = 5,
-    FRAME_PACING_JUDDER   = 6
+    FRAME_PACING_JUDDER   = 6,
+    NETWORK               = 7  // 日本語版で足した物: 通信の遅延と中断(カクつきとは別の種類の記録)
 };
 
 inline std::string_view trigger_source_to_string(TriggerSource src) noexcept {
@@ -32,6 +33,7 @@ inline std::string_view trigger_source_to_string(TriggerSource src) noexcept {
         case TriggerSource::KERNEL_FRAME_STALL:   return "KERNEL_FRAME_STALL";
         case TriggerSource::DWM_GLITCH:           return "DWM_GLITCH";
         case TriggerSource::FRAME_PACING_JUDDER:  return "FRAME_PACING_JUDDER";
+        case TriggerSource::NETWORK:              return "NETWORK";
         default:                                  return "NONE";
     }
 }
@@ -185,6 +187,9 @@ public:
         const uint64_t state = target_state_.load(std::memory_order_acquire);
         return (state & 1ULL) != 0;
     }
+
+    // 日本語版で足した物: 対象の画面が手前に無いので、今は記録しない状態か
+    bool is_target_in_background() const noexcept { return is_target_unfocused_suppressed(0); }
 
     TriggerState current_state() const noexcept { return state_.load(std::memory_order_relaxed); }
     uint64_t suppressed_trigger_count() const noexcept { return suppressed_triggers_.load(std::memory_order_relaxed); }

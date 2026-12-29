@@ -16,6 +16,9 @@
 #define STUTTOMETER_VERSION_QUAD 0,16,2,0
 #define STUTTOMETER_VERSION_QUAD_STRING "0.16.2.0"
 
+// 日本語版の Version(元の Stuttometer の Version は、上の STUTTOMETER_VERSION_*)
+#define STUTTOMETER_EDITION_VERSION_STRING "1.0.0"
+
 #ifdef __cplusplus
 #include <string_view>
 
@@ -23,6 +26,7 @@ namespace stuttometer {
 
 inline constexpr std::string_view TOOL_VERSION = STUTTOMETER_VERSION_STRING;
 inline constexpr std::string_view TOOL_NAME = "Stuttometer";
+inline constexpr std::string_view EDITION_VERSION = STUTTOMETER_EDITION_VERSION_STRING;
 
 } // namespace stuttometer
 #endif

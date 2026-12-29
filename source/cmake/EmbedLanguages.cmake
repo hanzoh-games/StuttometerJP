@@ -1,0 +1,16 @@
+# 言語ファイル(lang/*.json)を、exe の中に入れるための C++ のファイルに変換する。
+# 使い方: cmake -DLANG_DIR=<場所> -DLANG_IDS=ja,en -DOUT=<出力> -P EmbedLanguages.cmake
+string(REPLACE "," ";" _ids "${LANG_IDS}")
+set(_code "// cmake/EmbedLanguages.cmake が作るファイル。直接書き換えない。\n#include <cstddef>\n\nnamespace stuttometer::i18n::embedded {\n\n")
+set(_table "")
+foreach(_id IN LISTS _ids)
+  file(READ "${LANG_DIR}/${_id}.json" _hex HEX)
+  string(REGEX REPLACE "([0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f])" "\\1\n" _hex "${_hex}")
+  string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," _bytes "${_hex}")
+  string(APPEND _code "static const unsigned char data_${_id}[] = {\n${_bytes}0x00\n};\n\n")
+  string(APPEND _table "    { \"${_id}\", data_${_id}, sizeof(data_${_id}) - 1 },\n")
+endforeach()
+string(APPEND _code "struct Entry { const char* id; const unsigned char* data; std::size_t size; };\nextern const Entry entries[] = {\n${_table}};\nextern const std::size_t entry_count = sizeof(entries) / sizeof(entries[0]);\n\n} // namespace stuttometer::i18n::embedded\n")
+file(WRITE "${OUT}.tmp" "${_code}")
+file(COPY_FILE "${OUT}.tmp" "${OUT}" ONLY_IF_DIFFERENT)
+file(REMOVE "${OUT}.tmp")

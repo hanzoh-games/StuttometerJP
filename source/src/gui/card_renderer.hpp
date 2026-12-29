@@ -1,6 +1,7 @@
 #pragma once
 
 #include "stuttometer/correlator.hpp"
+#include "stuttometer/i18n.hpp"
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -22,7 +23,7 @@ namespace detail {
     [[nodiscard]] std::wstring format_offset(double ms);
 
     [[nodiscard]] inline std::wstring format_center_label(double max_abs_offset_ms) {
-        return (max_abs_offset_ms >= 1000.0) ? L"Trigger (0.0 s)" : L"Trigger (0 ms)";
+        return tr(max_abs_offset_ms >= 1000.0 ? "card.mark_s" : "card.mark_ms");
     }
 
     /**
@@ -45,7 +46,6 @@ struct CardRenderOptions {
     int base_width{1200};
     int base_height{675};
     double dpi_scale{1.0};
-    bool redact{false};
 };
 
 class CardRenderer {

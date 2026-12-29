@@ -1,0 +1,126 @@
+Stuttometer（勝手に！）日本語版  言語ファイルの作り方
+==================================================
+(English follows the Japanese text.)
+
+「lang」フォルダ内の言語ファイルを編集することで、画面に表示される文を変更できます。
+また、新しい言語ファイルを作って、日本語と英語以外の言語を追加することもできます。
+
+
+■ 画面に表示される文を変更する方法
+
+① Stuttometer を閉じる(画面右上の「×」を押す)
+② メモ帳を起動し、「lang」フォルダ内の「ja.json」をメモ帳のウィンドウにドラッグする
+③ 変更したい文を探し、「:」の右側の文を書き直す
+   例: "main.start": "開始",
+④ Ctrl + S キーを押してファイルを保存する
+⑤ Stuttometer を起動する
+
+
+■ 新しい言語を追加する方法
+
+① 「lang」フォルダ内の「en.json」をコピーし、同じフォルダに貼り付ける
+② 貼り付けたファイルの名前を、追加したい言語のコードに変更する
+   (例: 韓国語なら「ko.json」。ファイル名に「.json」が表示されない場合は「ko」)
+③ ファイルをメモ帳のウィンドウにドラッグし、上部の「_language」の部分を書き換える
+④ 「:」の右側の英文を、追加したい言語に翻訳する
+⑤ Ctrl + S キーを押してファイルを保存する
+⑥ Stuttometer を起動し、画面右上の「設定」ボタンを押す
+⑦ 「言語」で追加した言語を選択し、右下の「保存して適用」ボタンを押す
+
+
+■ 編集する際のルール
+
+・「:」の左側の名前(main.start など)は変えないでください。
+・名前が「_01」のように「_」と数字で構成されている行は見出しです。書き換える必要はありません。
+・{ms}や{name}など、{ }で囲まれた部分には数字や名前が入っています。文中の位置を変えることはできますが、消したり増やしたりすることはできません。
+・名前が「short.」で始まる文は、通知に1行で表示されます。短くまとめてください。これらの文に限り、{ }で囲まれた部分を削除しても構いません。
+・\n は改行、\"は「"」を意味します。
+・翻訳されていない文は英語で表示されます。一部の文だけを翻訳したファイルを使うこともできます。
+・各文が表示されるスペースの幅は固定されています。長い文は途中で切れてしまうため、英文と同じくらいの長さにしてください。
+・ファイル名には、半角のアルファベット、数字、「-」、「_」しか使えません。
+・ファイルは文字コード「UTF-8」で保存してください。
+
+
+■ 「_language」の項目
+
+name                「言語」一覧に表示される名前
+font                画面上の文字に使うフォント
+font_px             画面上の文字の大きさ
+small_font_px       見出しなどの小さな文字の大きさ
+detail_font         画面下部の詳細エリアに使うフォント
+detail_font_px      詳細エリアの文字の大きさ
+detail_tab_px       詳細エリアで値が表示され始める位置
+sentence_separator  文と文の間に挿入される文字(英語ではスペース、日本語ではなし)
+list_separator      単語を列挙する際に単語の間に挿入される文字(英語では「, 」、日本語では「、」)
+
+
+■ 変更した文や追加した言語が表示されない時
+
+① Stuttometer を起動する
+② 画面下部の「アプリからのメッセージ」を見て、ファイルの名前と間違いがある箇所を確認する
+③ Stuttometer を閉じる
+④ 「lang」フォルダ内のファイルを修正し、Stuttometer を起動する
+
+
+==================================================
+Stuttometer（勝手に！）日本語版  How to make a language file
+==================================================
+
+You can change the sentences displayed on the screen by editing the language files in the "lang" folder.
+You can also create a new language file to add a language other than Japanese and English.
+
+
+How to change the sentences displayed on the screen
+
+1. Close Stuttometer (press "×" at the top right of the screen)
+2. Start Notepad, and drag "ja.json" in the "lang" folder into the Notepad window.
+3. Find the sentence you want to change, and rewrite the sentence to the right of ":".
+   Example: "main.start": "開始",
+4. Press the Ctrl + S keys to save the file.
+5. Start Stuttometer.
+
+
+How to add a new language
+
+1. Copy "en.json" in the "lang" folder, and paste it into the same folder.
+2. Rename the pasted file to the code of the language you want to add.
+   (Example: "ko.json" for Korean. If ".json" is not displayed in the file name, "ko")
+3. Drag the file into the Notepad window, and rewrite the "_language" section at the top.
+4. Translate the English sentences to the right of ":" into the language you want to add.
+5. Press the Ctrl + S keys to save the file.
+6. Start Stuttometer, and press the "Settings" ("設定") button at the top right of the screen.
+7. Select the added language in "Language" ("言語"), and press the "Save & Apply" ("保存して適用") button at the bottom right.
+
+
+Rules for editing
+
+- Please do not change the names to the left of ":" (such as main.start).
+- Lines whose names consist of "_" and a number, such as "_01", are headings. You do not need to rewrite them.
+- Numbers and names are inserted into the parts enclosed in { }, such as {ms} and {name}. You can change their position in the sentence, but you cannot delete or add them.
+- Sentences whose names start with "short." are displayed on one line in the notification. Please keep them short. Only in these sentences, you may delete the parts enclosed in { }.
+- \n means a line break, and \" means a double quotation mark.
+- Sentences that are not translated are displayed in English. You can also use a file in which only some of the sentences are translated.
+- The width of the space where each sentence is displayed is fixed. Long sentences are cut off in the middle, so please keep them about as long as the English sentences.
+- You can use only half-width letters, numbers, "-", and "_" in the file name.
+- Please save the file in the "UTF-8" character encoding.
+
+
+Items in "_language"
+
+name                the name displayed in the "Language" ("言語") list
+font                the font used for the text on the screen
+font_px             the size of the text on the screen
+small_font_px       the size of small text such as headings
+detail_font         the font used in the details area at the bottom of the screen
+detail_font_px      the size of the text in the details area
+detail_tab_px       the position where values start to be displayed in the details area
+sentence_separator  the character inserted between sentences (a space in English, nothing in Japanese)
+list_separator      the character inserted between words when words are listed (", " in English, "、" in Japanese)
+
+
+When the changed sentence or the added language is not displayed
+
+1. Start Stuttometer.
+2. Look at "Engine logs & diagnostic messages" ("アプリからのメッセージ") at the bottom of the screen, and check the name of the file and the location of the mistake.
+3. Close Stuttometer.
+4. Correct the file in the "lang" folder, and start Stuttometer.

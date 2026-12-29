@@ -129,7 +129,7 @@ struct HypothesisTagEntry {
     AttributionTag   tag;
 };
 
-constexpr std::array<HypothesisTagEntry, 15> kHypothesisTagTable = {{
+constexpr std::array<HypothesisTagEntry, 17> kHypothesisTagTable = {{
     // EXTERNAL_CONTENTION (8)
     {"dpc_isr_spike",                        AttributionTag::EXTERNAL_CONTENTION},
     {"disk_io_stall",                        AttributionTag::EXTERNAL_CONTENTION},
@@ -148,6 +148,9 @@ constexpr std::array<HypothesisTagEntry, 15> kHypothesisTagTable = {{
     {"virtual_memory_allocation_stall",      AttributionTag::GAME_ENGINE},
     // DWM_COMPOSITION (1)
     {"dwm_compositor_stall",                 AttributionTag::DWM_COMPOSITION},
+    // NETWORK (2) 日本語版で足した物
+    {"network_delay",                        AttributionTag::NETWORK},
+    {"network_interruption",                 AttributionTag::NETWORK},
 }};
 
 [[nodiscard]] inline EvidenceItem base_evidence(
@@ -226,6 +229,11 @@ MetricSeverity classify_severity(const TriggerInfo& trigger, double vblank_inter
     // Invariant: TriggerEngine::on_audio_glitch rejects glitch_count == 0, so audio triggers are unconditionally DANGER.
     if (trigger.source == TriggerSource::AUDIO_GLITCH) {
         return MetricSeverity::DANGER;
+    }
+    // 日本語版で足した物: 通信は、フレームの時間とは比べない。中断と、0.5秒以上の遅延を「重い」にする
+    if (trigger.source == TriggerSource::NETWORK) {
+        constexpr double LONG_DELAY_MS = 500.0;
+        return (trigger.glitch_count > 0 || trigger.duration_ms >= LONG_DELAY_MS) ? MetricSeverity::DANGER : MetricSeverity::WARNING;
     }
 
     // Hardware vblank interval reference: pinned to physical display timing.

@@ -1,8 +1,10 @@
 #include "gui_state.hpp"
+#include "stuttometer/i18n.hpp"
 #include "stuttometer/privilege_utils.hpp"
 #include "stuttometer/internal/gui_constants.hpp"
 
 #include <shlobj.h>
+#include <algorithm>
 #include <fstream>
 #include <sstream>
 #include <nlohmann/json.hpp>
@@ -28,6 +30,7 @@ HWND g_h_btn_stop = nullptr;
 HWND g_h_btn_settings = nullptr;
 HWND g_h_btn_session_summary = nullptr;
 HWND g_h_btn_clear = nullptr;
+HWND g_h_btn_copy_ai = nullptr;
 HWND g_h_btn_export = nullptr;
 HWND g_h_btn_copy = nullptr;
 HWND g_h_btn_export_card = nullptr;
@@ -47,7 +50,8 @@ std::wstring g_settings_file_path;
 std::string g_settings_last_target_process;
 std::string g_browsed_target_process_name;
 ProcessList g_cached_processes;
-std::wstring g_status_text = L"IDLE (Ready to monitor)";
+std::string g_language = "ja";
+bool g_hide_save_notice = false;
 
 GuiSessionState g_current_session_state = GuiSessionState::IDLE;
 uint64_t g_capture_start_tick = 0;
@@ -58,7 +62,9 @@ std::string g_armed_target_name;
 bool g_has_received_data = false;
 uint32_t g_session_stutter_count = 0;
 uint32_t g_session_audio_count = 0;
-std::wstring g_metrics_text = L"Time: 00:00  |  Stutters: 0  |  Audio: 0";
+uint32_t g_session_network_count = 0;
+bool g_session_counts_network = false;
+std::wstring g_metrics_text;
 bool g_degraded_banner_active = false;
 std::wstring g_degraded_banner_text;
 
@@ -114,9 +120,9 @@ std::wstring format_hotkey_display(UINT fsModifiers, UINT vk) {
         if (GetKeyNameTextW(scan_code << 16, key_name, 64) > 0) {
             res += key_name;
         } else if (vk != 0) {
-            res += L"Key" + std::to_wstring(vk);
+            res += trf("main.key_number", { { "number", vk } });
         } else {
-            res += L"None";
+            res += tr("main.key_none");
         }
     }
     return res;
@@ -144,29 +150,121 @@ void init_settings_path() {
     }
 }
 
+namespace {
+
+// Windows の決まったフォルダの場所。分からない時は空
+std::wstring known_folder(REFKNOWNFOLDERID id) {
+    PWSTR raw = nullptr;
+    std::wstring path;
+    if (SUCCEEDED(SHGetKnownFolderPath(id, 0, nullptr, &raw)) && raw) path = raw;
+    CoTaskMemFree(raw);
+    return path;
+}
+
+std::wstring folder_in(std::wstring base, std::wstring_view name) {
+    while (!base.empty() && (base.back() == L'\\' || base.back() == L'/')) base.pop_back();
+    if (base.empty()) return {};
+    return base + L'\\' + std::wstring(name);
+}
+
+} // namespace
+
+std::wstring resolve_app_reports_dir() {
+    std::wstring base = known_folder(FOLDERID_LocalAppData);
+    if (base.empty()) {
+        wchar_t env_buf[MAX_PATH]{};
+        const DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", env_buf, MAX_PATH);
+        if (n > 0 && n < MAX_PATH) base.assign(env_buf, n);
+    }
+    return folder_in(std::move(base), L"Stuttometer\\Reports");
+}
+
+std::wstring resolve_default_reports_dir() {
+    std::wstring dir = folder_in(known_folder(FOLDERID_Documents), L"Stuttometer");
+    return dir.empty() ? resolve_app_reports_dir() : dir;
+}
+
+void use_default_save_dir(GuiConfig& config) {
+    config.output_dir = resolve_default_reports_dir();
+    config.auto_save_default_dir = !config.output_dir.empty();
+}
+
+int nearest_choice(std::span<const uint32_t> choices, uint32_t value) noexcept {
+    const auto distance = [value](uint32_t choice) { return choice > value ? choice - value : value - choice; };
+    const auto it = std::min_element(choices.begin(), choices.end(), [&](uint32_t a, uint32_t b) { return distance(a) < distance(b); });
+    return static_cast<int>(it - choices.begin());
+}
+
+namespace {
+
+// 選択肢の中の値だけを使う(設定ファイルの値を手で書き換えた時は、一番近い選択肢にする)
+void read_choice(const nlohmann::json& j, const char* name, std::span<const uint32_t> choices, uint32_t& value) {
+    const auto it = j.find(name);
+    if (it == j.end() || !it->is_number()) return;
+    const double number = (std::clamp)(it->get<double>(), 0.0, 1'000'000.0);
+    value = choices[static_cast<size_t>(nearest_choice(choices, static_cast<uint32_t>(number)))];
+}
+
+} // namespace
+
+void apply_edition_defaults(GuiConfig& config) {
+    if (config.ui_scale == 1.0) config.ui_scale = 1.25;
+    const bool not_saving = config.output_dir.empty();
+    // 元の Stuttometer の初めの保存先のままの時も、日本語版の初めの保存先にする(利用者が選んだ場所は、そのまま使う)
+    if (not_saving || config.output_dir == resolve_app_reports_dir()) use_default_save_dir(config);
+    if (not_saving && !config.output_dir.empty()) config.auto_save_mode = AutoSaveMode::SESSION_BUNDLE;
+}
+
+void apply_language_setting() {
+    if (!i18n::set_language(g_language) && g_language != "ja") {
+        i18n::set_language("ja");
+    }
+    for (auto& message : i18n::take_messages()) {
+        append_engine_log(std::move(message));
+    }
+}
+
 void load_user_settings() {
     init_settings_path();
-    if (g_settings_file_path.empty()) return;
+    bool saved_by_this_edition = false;
     try {
         std::ifstream f(g_settings_file_path);
-        if (!f.is_open()) {
-            return;
+        if (!g_settings_file_path.empty() && f.is_open()) {
+            nlohmann::json j;
+            f >> j;
+            deserialize_gui_settings_from_json(
+                j,
+                g_settings_config,
+                g_hotkey_vk,
+                g_hotkey_mods,
+                g_sound_cues_enabled,
+                g_advanced_unlocked,
+                g_settings_last_target_process,
+                g_browsed_target_process_name
+            );
+            if (const auto it = j.find("language"); it != j.end() && it->is_string()) {
+                g_language = it->get<std::string>();
+                saved_by_this_edition = true;
+            }
+            const auto is_on = [&j](const char* name, bool when_missing = false) {
+                const auto it = j.find(name);
+                return it != j.end() && it->is_boolean() ? it->get<bool>() : when_missing;
+            };
+            if (is_on("auto_save_default_dir") && !g_settings_config.output_dir.empty()) use_default_save_dir(g_settings_config);
+            g_hide_save_notice = is_on("hide_save_notice");
+            read_choice(j, "auto_save_max_file_mb", AUTO_SAVE_FILE_MB_CHOICES, g_settings_config.auto_save_max_file_mb);
+            read_choice(j, "auto_save_keep_files", AUTO_SAVE_KEEP_CHOICES, g_settings_config.auto_save_keep_files);
+            read_choice(j, "auto_save_keep_reports", AUTO_SAVE_KEEP_CHOICES, g_settings_config.auto_save_keep_reports);
+            if (const auto it = j.find("save_pc_info"); it != j.end() && it->is_boolean()) { // まだ聞いていない時は、この行が無い
+                g_settings_config.pc_info_consent = it->get<bool>() ? PcInfoConsent::YES : PcInfoConsent::NO;
+            }
+            g_settings_config.enable_network = is_on("enable_network", true);
+            read_choice(j, "network_delay_ms", NETWORK_DELAY_MS_CHOICES, g_settings_config.network_delay_ms);
         }
-        nlohmann::json j;
-        f >> j;
-        deserialize_gui_settings_from_json(
-            j,
-            g_settings_config,
-            g_hotkey_vk,
-            g_hotkey_mods,
-            g_sound_cues_enabled,
-            g_advanced_unlocked,
-            g_settings_last_target_process,
-            g_browsed_target_process_name
-        );
     } catch (...) {
         // Non-fatal, keep defaults
     }
+    if (!saved_by_this_edition) apply_edition_defaults(g_settings_config);
 }
 
 std::string get_running_combo_target_name() {
@@ -195,6 +293,18 @@ void save_user_settings() {
             running_target,
             g_browsed_target_process_name
         );
+        // 日本語版で足した設定は、保存する記録の中の設定の写しに入れないため、ここでだけ書く
+        j["language"] = g_language;
+        j["auto_save_default_dir"] = g_settings_config.auto_save_default_dir;
+        j["hide_save_notice"] = g_hide_save_notice;
+        j["auto_save_max_file_mb"] = g_settings_config.auto_save_max_file_mb;
+        j["auto_save_keep_files"] = g_settings_config.auto_save_keep_files;
+        j["auto_save_keep_reports"] = g_settings_config.auto_save_keep_reports;
+        if (g_settings_config.pc_info_consent != PcInfoConsent::NOT_ASKED) {
+            j["save_pc_info"] = g_settings_config.pc_info_consent == PcInfoConsent::YES;
+        }
+        j["enable_network"] = g_settings_config.enable_network;
+        j["network_delay_ms"] = g_settings_config.network_delay_ms;
 
         std::ofstream f(g_settings_file_path);
         if (f.is_open()) {
@@ -229,13 +339,15 @@ void update_metrics_text() {
         elapsed_secs = g_capture_elapsed_seconds;
     }
 
-    std::wostringstream oss;
-    oss << L"Time: " << format_duration(elapsed_secs)
-        << L"  |  Events: " << stutters;
+    const std::wstring time = format_duration(elapsed_secs);
     if (g_settings_config.enable_audio) {
-        oss << L"  |  Audio: " << g_session_audio_count;
+        g_metrics_text = trf("metrics.line_audio", { { "time", time }, { "count", stutters }, { "audio", g_session_audio_count } });
+    } else {
+        g_metrics_text = trf("metrics.line", { { "time", time }, { "count", stutters } });
     }
-    g_metrics_text = oss.str();
+    if (g_session_counts_network) {
+        g_metrics_text += L"  |  " + trf("metrics.network", { { "count", g_is_target_waiting ? 0u : g_session_network_count } });
+    }
 }
 
 GuiConfig read_gui_config() {
@@ -309,12 +421,22 @@ void apply_fonts_to_main_controls() {
     if (g_h_btn_start) SendMessageW(g_h_btn_start, WM_SETFONT, (WPARAM)g_font_ui_bold, TRUE);
     if (g_h_btn_stop) SendMessageW(g_h_btn_stop, WM_SETFONT, (WPARAM)g_font_ui_bold, TRUE);
     if (g_h_btn_clear) SendMessageW(g_h_btn_clear, WM_SETFONT, (WPARAM)g_font_ui_bold, TRUE);
+    if (g_h_btn_copy_ai) SendMessageW(g_h_btn_copy_ai, WM_SETFONT, (WPARAM)g_font_ui_bold, TRUE);
     if (g_h_btn_export) SendMessageW(g_h_btn_export, WM_SETFONT, (WPARAM)g_font_ui_bold, TRUE);
     if (g_h_btn_copy) SendMessageW(g_h_btn_copy, WM_SETFONT, (WPARAM)g_font_ui_bold, TRUE);
     if (g_h_btn_export_card) SendMessageW(g_h_btn_export_card, WM_SETFONT, (WPARAM)g_font_ui_bold, TRUE);
     if (g_h_btn_copy_card) SendMessageW(g_h_btn_copy_card, WM_SETFONT, (WPARAM)g_font_ui_bold, TRUE);
     if (g_h_list_stutters) SendMessageW(g_h_list_stutters, WM_SETFONT, (WPARAM)g_font_ui, TRUE);
-    if (g_h_edit_inspector) SendMessageW(g_h_edit_inspector, WM_SETFONT, (WPARAM)g_font_mono, TRUE);
+    if (g_h_edit_inspector) {
+        SendMessageW(g_h_edit_inspector, WM_SETFONT, (WPARAM)g_font_mono, TRUE);
+        apply_inspector_margins(); // 字を付け直すと、余白が Windows の初めの幅に戻るため
+    }
+}
+
+void apply_inspector_margins() {
+    if (!g_h_edit_inspector) return;
+    SendMessageW(g_h_edit_inspector, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN,
+                 MAKELPARAM(scale_dpi(INSPECTOR_MARGIN_LEFT), scale_dpi(INSPECTOR_MARGIN_RIGHT)));
 }
 
 } // namespace stuttometer::gui

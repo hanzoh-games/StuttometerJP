@@ -1,0 +1,23 @@
+# 「!」の付いた物だけを公開する。作業用の文書・画像・組み立てた物は公開しない。
+/*
+!/.gitignore
+!/.gitattributes
+!/README.txt
+!/LICENSE
+!/source/
+!/配布する文書/
+/配布する文書/*
+!/配布する文書/使い方.txt
+!/配布する文書/AIに渡すプロンプト.txt
+!/配布する文書/言語ファイルの作り方.txt
+!/配布する文書/使用条件/
+/配布する文書/使用条件/*
+!/配布する文書/使用条件/GPL-3.0.txt
+!/配布する文書/使用条件/nlohmann_json_MIT.txt
+!/配布する文書/使用条件/元のアプリからの変更点.txt
+!/tools/
+/tools/*
+!/tools/pack.py
+!/tools/check_lang.py
+!/tools/check_package.ps1
+!/tools/quiet_run.cpp

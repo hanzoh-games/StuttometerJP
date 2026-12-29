@@ -4,6 +4,7 @@
 #include "stuttometer/internal/id_remapper.hpp"
 #include "stuttometer/session_benchmark.hpp"
 #include <nlohmann/json.hpp>
+#include <atomic>
 #include <filesystem>
 #include <fstream>
 #include <iosfwd>
@@ -20,6 +21,7 @@ namespace stuttometer {
  *     {"type":"header","bundle_schema":"1.0","tool_version":...,"started_utc":...,"config_snapshot":...}
  *   Per trigger (flushed immediately):
  *     {"type":"report","report":<DiagnosticReport JSON>}
+ *     (日本語版: 容量の上限に達した時の、続きのファイルの見出しの行には、"part" と "continued_from" が付く)
  *   On clean stop:
  *     {"type":"summary","summary":<BenchmarkSummary JSON>}
  *     or for CLI (no BenchmarkSummary):
@@ -76,15 +78,44 @@ public:
 
     void close();
 
-    [[nodiscard]] bool is_open() const noexcept { return file_.is_open(); }
+    // 日本語版で足した物: ファイル1個の容量の上限(バイト)。0 = 上限なし(元の道具と同じ)。
+    // 次の1行を書くと上限を超える時は、書く前に今のファイルを閉じ、続きを同じフォルダの
+    // 「…_part2.jsonl」「…_part3.jsonl」に書く。保持するファイル数を超えた古いファイルは、その時に削除する。
+    void set_max_file_bytes(uint64_t max_bytes) noexcept { max_file_bytes_ = max_bytes; }
+
+    // 日本語版で足した物: 書いている間、ほかのアプリからファイルを開けないようにする(次に開くファイルから効く)。
+    // OneDrive などと同期されるフォルダで使う。同期は、そのファイルを閉じた後に始まる。
+    void set_exclusive(bool exclusive) noexcept { exclusive_ = exclusive; }
+
+    // 記録中か。ファイルを切り替えている間も true(ほかのスレッドから調べても、記録を取りこぼさない)
+    [[nodiscard]] bool is_open() const noexcept { return active_.load(std::memory_order_acquire); }
     [[nodiscard]] const std::filesystem::path& path() const noexcept { return path_; }
+    [[nodiscard]] uint32_t part() const noexcept { return part_; } // 今書いているのは、何番目のファイルか(1から)
 
 private:
+    bool open_file(const std::filesystem::path& file_path, bool redact, bool redact_addresses);
+    bool open_next_part();
+    bool write_line(const nlohmann::json& line, uint64_t reserve_bytes);
+
     std::ofstream file_;
     std::filesystem::path path_;
     IdRemapper remapper_;
     bool redact_{false};
     bool redact_addresses_{false};
+    std::atomic<bool> active_{false};
+
+    // 続きのファイルを作る時に使う物(open() で決まる)
+    std::filesystem::path first_path_;
+    nlohmann::json config_snapshot_;
+    size_t max_retained_files_{0};
+    bool rotate_dir_{false};
+
+    bool exclusive_{false};
+    uint64_t max_file_bytes_{0};
+    uint64_t file_bytes_{0};      // 今のファイルの大きさ
+    uint32_t part_{1};
+    bool has_entries_{false};     // 今のファイルに、見出しのほかの行があるか
+    bool needs_next_part_{false}; // 続きのファイルを作成できなかった(次に書く時に、もう一度試す)
 };
 
 /**

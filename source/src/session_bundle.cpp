@@ -5,6 +5,7 @@
 #include "stuttometer/internal/redaction_utils.hpp"
 #include "stuttometer/version.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstring>
@@ -22,6 +23,9 @@ namespace stuttometer {
 
 namespace {
 
+constexpr uint64_t LINE_END_BYTES = 2;                 // 文字のファイルとして書くので、行の終わりは CR と LF の2文字になる
+constexpr uint64_t SUMMARY_RESERVE_BYTES = 64 * 1024;  // まとめの行のために空けておく大きさ
+
 std::tm current_utc_tm() noexcept {
     const auto now = std::chrono::system_clock::now();
     const std::time_t t = std::chrono::system_clock::to_time_t(now);
@@ -37,10 +41,13 @@ std::string format_utc_iso8601() {
     return oss.str();
 }
 
-std::string format_utc_filename_stamp() {
-    const std::tm utc_tm = current_utc_tm();
+// ファイルの名前の日時は、この PC の時刻にする(中に書く時刻は、世界標準時のまま)
+std::string format_local_filename_stamp() {
+    const std::time_t t = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
+    std::tm local_tm{};
+    localtime_s(&local_tm, &t);
     std::ostringstream oss;
-    oss << std::put_time(&utc_tm, "%Y%m%d_%H%M%S");
+    oss << std::put_time(&local_tm, "%Y%m%d_%H%M%S");
     return oss.str();
 }
 
@@ -129,7 +136,7 @@ std::filesystem::path SessionBundleWriter::make_session_filename(const std::file
     const int pid = static_cast<int>(getpid());
 #endif
     const uint64_t seq = filename_seq.fetch_add(1, std::memory_order_relaxed);
-    const std::string name = "stutto_session_" + format_utc_filename_stamp() + "_" +
+    const std::string name = "stutto_session_" + format_local_filename_stamp() + "_" +
                              std::to_string(pid) + "_" + std::to_string(seq) + ".jsonl";
     return dir / name;
 }
@@ -144,24 +151,60 @@ bool SessionBundleWriter::open(
 ) {
     close();
     remapper_ = IdRemapper{};
+    first_path_ = file_path;
+    config_snapshot_ = config_snapshot;
+    max_retained_files_ = max_retained_files;
+    rotate_dir_ = rotate_dir;
+    part_ = 1;
+    if (open_file(file_path, redact, redact_addresses)) {
+        active_.store(true, std::memory_order_release);
+        return true;
+    }
+    close();
+    remapper_ = IdRemapper{};
+    return false;
+}
 
+// 続きを書くファイルを作る。伏せた番号の対応(remapper_)は、そのまま引き継ぐ。
+bool SessionBundleWriter::open_next_part() {
+    if (file_.is_open()) {
+        file_.close();
+    }
+    file_.clear();
+    std::filesystem::path next = first_path_;
+    next.replace_filename(first_path_.stem().native() + L"_part" + std::to_wstring(part_ + 1) + first_path_.extension().native());
+    ++part_;
+    needs_next_part_ = !open_file(next, redact_, redact_addresses_);
+    if (needs_next_part_) {
+        --part_;
+        if (file_.is_open()) {
+            file_.close();
+        }
+        file_.clear();
+    }
+    return !needs_next_part_;
+}
+
+bool SessionBundleWriter::open_file(const std::filesystem::path& file_path, bool redact, bool redact_addresses) {
     std::error_code ec;
     const std::filesystem::path parent = file_path.parent_path();
     if (!parent.empty()) {
         std::filesystem::create_directories(parent, ec);
         if (ec) {
-            redact_ = false;
-            redact_addresses_ = false;
             return false;
         }
     }
 
+    file_bytes_ = 0;
+    has_entries_ = false;
     bool needs_header = true;
     bool needs_leading_newline = false;
     if (std::filesystem::exists(file_path, ec) && !ec) {
         const auto sz = std::filesystem::file_size(file_path, ec);
         if (!ec && sz > 0) {
             needs_header = false;
+            file_bytes_ = sz;
+            has_entries_ = true;
             std::ifstream check(file_path, std::ios::in | std::ios::binary);
             if (check.is_open()) {
                 check.seekg(-1, std::ios::end);
@@ -173,10 +216,8 @@ bool SessionBundleWriter::open(
         }
     }
 
-    file_.open(file_path, std::ios::out | std::ios::app);
+    file_.open(file_path, std::ios::out | std::ios::app, exclusive_ ? _SH_DENYRW : _SH_DENYNO);
     if (!file_.is_open()) {
-        redact_ = false;
-        redact_addresses_ = false;
         return false;
     }
 
@@ -184,12 +225,9 @@ bool SessionBundleWriter::open(
         file_ << '\n';
         file_.flush();
         if (!file_.good()) {
-            close();
-            remapper_ = IdRemapper{};
-            redact_ = false;
-            redact_addresses_ = false;
             return false;
         }
+        file_bytes_ += LINE_END_BYTES;
     }
 
     path_ = file_path;
@@ -203,23 +241,43 @@ bool SessionBundleWriter::open(
             {"tool_version", std::string(TOOL_VERSION)},
             {"started_utc", format_utc_iso8601()},
             {"redacted", redact},
-            {"config_snapshot", sanitize_config_snapshot(config_snapshot, redact)}
+            {"config_snapshot", sanitize_config_snapshot(config_snapshot_, redact)}
         };
-        file_ << header.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace) << '\n';
+        if (part_ > 1) {
+            header["part"] = part_;
+            header["continued_from"] = utf16_to_utf8(first_path_.filename().native());
+        }
+        const std::string text = header.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+        file_ << text << '\n';
         file_.flush();
         if (!file_.good()) {
-            close();
-            remapper_ = IdRemapper{};
-            redact_ = false;
-            redact_addresses_ = false;
             return false;
         }
+        file_bytes_ += text.size() + LINE_END_BYTES;
     }
 
-    if (rotate_dir && !parent.empty() && max_retained_files > 0) {
-        rotate_directory_by_prefix(parent, "stutto_session_", ".jsonl", max_retained_files);
+    if (rotate_dir_ && !parent.empty() && max_retained_files_ > 0) {
+        rotate_directory_by_prefix(parent, "stutto_session_", ".jsonl", max_retained_files_);
     }
 
+    return true;
+}
+
+// 1行を書く。reserve_bytes は、後で書く行(まとめ)のために、同じファイルに空けておく大きさ。
+bool SessionBundleWriter::write_line(const nlohmann::json& line, uint64_t reserve_bytes) {
+    const std::string text = line.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+    const uint64_t line_bytes = text.size() + LINE_END_BYTES;
+    const bool full = max_file_bytes_ > 0 && has_entries_ && file_bytes_ + line_bytes + reserve_bytes > max_file_bytes_;
+    if ((needs_next_part_ || full) && !open_next_part()) {
+        return false;
+    }
+    file_ << text << '\n';
+    file_.flush();
+    if (!file_.good()) {
+        return false;
+    }
+    file_bytes_ += line_bytes;
+    has_entries_ = true;
     return true;
 }
 
@@ -234,7 +292,7 @@ bool SessionBundleWriter::open_in_dir(
 }
 
 bool SessionBundleWriter::write_report(const DiagnosticReport& report, bool redact) {
-    if (!file_.is_open()) {
+    if (!is_open()) {
         return false;
     }
 
@@ -244,13 +302,12 @@ bool SessionBundleWriter::write_report(const DiagnosticReport& report, bool reda
         {"type", "report"},
         {"report", reporter.to_json(report, effective_redact, effective_redact ? &remapper_ : nullptr)}
     };
-    file_ << line.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace) << '\n';
-    file_.flush();
-    return file_.good();
+    // まとめの行が、最後の記録と同じファイルに入るように、その分を空けておく
+    return write_line(line, (std::min)(SUMMARY_RESERVE_BYTES, max_file_bytes_ / 8));
 }
 
 bool SessionBundleWriter::write_summary(const BenchmarkSummary& summary) {
-    if (!file_.is_open()) {
+    if (!is_open()) {
         return false;
     }
 
@@ -263,13 +320,11 @@ bool SessionBundleWriter::write_summary(const BenchmarkSummary& summary) {
         {"type", "summary"},
         {"summary", std::move(summary_json)}
     };
-    file_ << line.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace) << '\n';
-    file_.flush();
-    return file_.good();
+    return write_line(line, 0);
 }
 
 bool SessionBundleWriter::write_cli_summary(uint64_t reports_total, double duration_ms) {
-    if (!file_.is_open()) {
+    if (!is_open()) {
         return false;
     }
 
@@ -278,9 +333,7 @@ bool SessionBundleWriter::write_cli_summary(uint64_t reports_total, double durat
         {"reports_total", reports_total},
         {"duration_ms", duration_ms}
     };
-    file_ << line.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace) << '\n';
-    file_.flush();
-    return file_.good();
+    return write_line(line, 0);
 }
 
 void SessionBundleWriter::close() {
@@ -288,9 +341,12 @@ void SessionBundleWriter::close() {
         file_.flush();
         file_.close();
     }
+    file_.clear();
     path_.clear();
     redact_ = false;
     redact_addresses_ = false;
+    needs_next_part_ = false;
+    active_.store(false, std::memory_order_release);
 }
 
 namespace {

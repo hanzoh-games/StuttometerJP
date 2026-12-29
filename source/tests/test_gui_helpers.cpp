@@ -170,7 +170,8 @@ void test_gui_helpers_edit_and_palette() {
         BtnStyle::PrimaryEmerald,
         BtnStyle::DangerRed,
         BtnStyle::SecondarySlate,
-        BtnStyle::QuickAction
+        BtnStyle::QuickAction,
+        BtnStyle::PrimaryBlue
     };
     for (BtnStyle st : styles) {
         const auto dis = resolve_button_palette(st, true, false, false);
