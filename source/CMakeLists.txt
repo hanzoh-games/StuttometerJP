@@ -92,8 +92,9 @@ add_custom_command(
   VERBATIM
 )
 # 組み立てた exe の隣にも lang フォルダを置く。テストも、配布する時と同じ形(ファイルから読み込む形)で動く。
+# (Visual Studio のように、exe を Release や Debug のフォルダに分けて置く組み立て方でも、exe と同じフォルダに置く)
 add_custom_target(stuttometer_lang_files ALL
-  COMMAND ${CMAKE_COMMAND} -E copy_directory "${STUTTO_LANG_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/lang"
+  COMMAND ${CMAKE_COMMAND} -E copy_directory "${STUTTO_LANG_DIR}" "$<TARGET_FILE_DIR:stuttometer_gui>/lang"
   COMMENT "Copying language files next to the executables"
   VERBATIM
 )
@@ -253,36 +254,56 @@ endif()
 # ------------------------------------------------------------------------------
 enable_testing()
 
-add_executable(test_flight_recorder
+# テストの中身は、テストごとに1つの DLL にして、いつも同じ1つの exe(test_host)で読み込んで動かす。
+# 共通の部分を直した時に、新しくなる exe を減らすため(ウイルス対策ソフトには、中身が新しい exe が動くたびに
+# 検査する物がある。DLL は検査されない)。テストのファイル(tests/test_*.cpp)は、exe の時と同じ物を使う。
+# 自分の exe の名前を使う3つ(test_etw_session・test_cli_args・test_edition)は、exe のまま残す。
+# (Stuttometer（勝手に！）日本語版 で追加した部分)
+add_executable(test_host
+  tests/test_host.cpp
+)
+stuttometer_apply_warnings(test_host)
+if(MSVC)
+  # 組み立てた時刻を入れない(何度組み立て直しても、1バイトも変わらないようにする)
+  target_compile_options(test_host PRIVATE /Brepro)
+  target_link_options(test_host PRIVATE /Brepro /INCREMENTAL:NO)
+endif()
+
+function(stuttometer_add_test_dll target_name)
+  add_library(${target_name} MODULE ${ARGN} tests/test_entry.cpp)
+  add_dependencies(${target_name} test_host)
+endfunction()
+
+stuttometer_add_test_dll(test_flight_recorder
   tests/test_flight_recorder.cpp
 )
 target_link_libraries(test_flight_recorder PRIVATE stuttometer_core)
 stuttometer_apply_warnings(test_flight_recorder)
-add_test(NAME test_flight_recorder COMMAND test_flight_recorder)
+add_test(NAME test_flight_recorder COMMAND test_host $<TARGET_FILE:test_flight_recorder>)
 set_tests_properties(test_flight_recorder PROPERTIES TIMEOUT 30)
 
-add_executable(test_correlator
+stuttometer_add_test_dll(test_correlator
   tests/test_correlator.cpp
 )
 target_link_libraries(test_correlator PRIVATE stuttometer_core)
 stuttometer_apply_warnings(test_correlator)
-add_test(NAME test_correlator COMMAND test_correlator)
+add_test(NAME test_correlator COMMAND test_host $<TARGET_FILE:test_correlator>)
 set_tests_properties(test_correlator PROPERTIES TIMEOUT 30)
 
-add_executable(test_json_schema
+stuttometer_add_test_dll(test_json_schema
   tests/test_json_schema.cpp
 )
 target_link_libraries(test_json_schema PRIVATE stuttometer_core)
 stuttometer_apply_warnings(test_json_schema)
-add_test(NAME test_json_schema COMMAND test_json_schema)
+add_test(NAME test_json_schema COMMAND test_host $<TARGET_FILE:test_json_schema>)
 set_tests_properties(test_json_schema PROPERTIES TIMEOUT 30)
 
-add_executable(test_etw_constants
+stuttometer_add_test_dll(test_etw_constants
   tests/test_etw_constants.cpp
 )
 target_link_libraries(test_etw_constants PRIVATE stuttometer_core)
 stuttometer_apply_warnings(test_etw_constants)
-add_test(NAME test_etw_constants COMMAND test_etw_constants)
+add_test(NAME test_etw_constants COMMAND test_host $<TARGET_FILE:test_etw_constants>)
 set_tests_properties(test_etw_constants PROPERTIES TIMEOUT 30)
 
 add_executable(test_etw_session
@@ -293,71 +314,71 @@ stuttometer_apply_warnings(test_etw_session)
 add_test(NAME test_etw_session COMMAND test_etw_session)
 set_tests_properties(test_etw_session PROPERTIES TIMEOUT 30)
 
-add_executable(test_kernel_present_tracking
+stuttometer_add_test_dll(test_kernel_present_tracking
   tests/test_kernel_present_tracking.cpp
 )
 target_link_libraries(test_kernel_present_tracking PRIVATE stuttometer_core)
 stuttometer_apply_warnings(test_kernel_present_tracking)
-add_test(NAME test_kernel_present_tracking COMMAND test_kernel_present_tracking)
+add_test(NAME test_kernel_present_tracking COMMAND test_host $<TARGET_FILE:test_kernel_present_tracking>)
 set_tests_properties(test_kernel_present_tracking PROPERTIES TIMEOUT 30)
 
-add_executable(test_frame_pacing
+stuttometer_add_test_dll(test_frame_pacing
   tests/test_frame_pacing.cpp
 )
 target_link_libraries(test_frame_pacing PRIVATE stuttometer_core)
 stuttometer_apply_warnings(test_frame_pacing)
-add_test(NAME test_frame_pacing COMMAND test_frame_pacing)
+add_test(NAME test_frame_pacing COMMAND test_host $<TARGET_FILE:test_frame_pacing>)
 set_tests_properties(test_frame_pacing PROPERTIES TIMEOUT 30)
 
-add_executable(test_attribution
+stuttometer_add_test_dll(test_attribution
   tests/test_attribution.cpp
 )
 target_link_libraries(test_attribution PRIVATE stuttometer_core)
 stuttometer_apply_warnings(test_attribution)
-add_test(NAME test_attribution COMMAND test_attribution)
+add_test(NAME test_attribution COMMAND test_host $<TARGET_FILE:test_attribution>)
 set_tests_properties(test_attribution PROPERTIES TIMEOUT 30)
 
-add_executable(test_frame_timeline
+stuttometer_add_test_dll(test_frame_timeline
   tests/test_frame_timeline.cpp
 )
 target_link_libraries(test_frame_timeline PRIVATE stuttometer_core)
 stuttometer_apply_warnings(test_frame_timeline)
-add_test(NAME test_frame_timeline COMMAND test_frame_timeline)
+add_test(NAME test_frame_timeline COMMAND test_host $<TARGET_FILE:test_frame_timeline>)
 set_tests_properties(test_frame_timeline PROPERTIES TIMEOUT 30)
 
-add_executable(test_csv_exporter
+stuttometer_add_test_dll(test_csv_exporter
   tests/test_csv_exporter.cpp
 )
 target_link_libraries(test_csv_exporter PRIVATE stuttometer_core)
 stuttometer_apply_warnings(test_csv_exporter)
-add_test(NAME test_csv_exporter COMMAND test_csv_exporter)
+add_test(NAME test_csv_exporter COMMAND test_host $<TARGET_FILE:test_csv_exporter>)
 set_tests_properties(test_csv_exporter PROPERTIES TIMEOUT 30)
 
-add_executable(test_ndjson_writer
+stuttometer_add_test_dll(test_ndjson_writer
   tests/test_ndjson_writer.cpp
 )
 target_link_libraries(test_ndjson_writer PRIVATE stuttometer_core)
 stuttometer_apply_warnings(test_ndjson_writer)
-add_test(NAME test_ndjson_writer COMMAND test_ndjson_writer)
+add_test(NAME test_ndjson_writer COMMAND test_host $<TARGET_FILE:test_ndjson_writer>)
 set_tests_properties(test_ndjson_writer PROPERTIES TIMEOUT 30)
 
-add_executable(test_session_bundle
+stuttometer_add_test_dll(test_session_bundle
   tests/test_session_bundle.cpp
 )
 target_link_libraries(test_session_bundle PRIVATE stuttometer_core)
 stuttometer_apply_warnings(test_session_bundle)
-add_test(NAME test_session_bundle COMMAND test_session_bundle)
+add_test(NAME test_session_bundle COMMAND test_host $<TARGET_FILE:test_session_bundle>)
 set_tests_properties(test_session_bundle PROPERTIES TIMEOUT 30)
 
-add_executable(test_report_serialization_consistency
+stuttometer_add_test_dll(test_report_serialization_consistency
   tests/test_report_serialization_consistency.cpp
 )
 target_link_libraries(test_report_serialization_consistency PRIVATE stuttometer_core)
 stuttometer_apply_warnings(test_report_serialization_consistency)
-add_test(NAME test_report_serialization_consistency COMMAND test_report_serialization_consistency)
+add_test(NAME test_report_serialization_consistency COMMAND test_host $<TARGET_FILE:test_report_serialization_consistency>)
 set_tests_properties(test_report_serialization_consistency PROPERTIES TIMEOUT 30)
 
-add_executable(test_card_renderer
+stuttometer_add_test_dll(test_card_renderer
   tests/test_card_renderer.cpp
   src/gui/card_renderer.cpp
   src/gui/theme.cpp
@@ -378,15 +399,15 @@ target_link_libraries(test_card_renderer
     uxtheme
 )
 stuttometer_apply_warnings(test_card_renderer)
-add_test(NAME test_card_renderer COMMAND test_card_renderer)
+add_test(NAME test_card_renderer COMMAND test_host $<TARGET_FILE:test_card_renderer>)
 set_tests_properties(test_card_renderer PROPERTIES TIMEOUT 30)
 
-add_executable(test_session_benchmark
+stuttometer_add_test_dll(test_session_benchmark
   tests/test_session_benchmark.cpp
 )
 target_link_libraries(test_session_benchmark PRIVATE stuttometer_core)
 stuttometer_apply_warnings(test_session_benchmark)
-add_test(NAME test_session_benchmark COMMAND test_session_benchmark)
+add_test(NAME test_session_benchmark COMMAND test_host $<TARGET_FILE:test_session_benchmark>)
 set_tests_properties(test_session_benchmark PROPERTIES TIMEOUT 30)
 
 add_executable(test_cli_args
@@ -398,47 +419,47 @@ stuttometer_apply_warnings(test_cli_args)
 add_test(NAME test_cli_args COMMAND test_cli_args)
 set_tests_properties(test_cli_args PROPERTIES TIMEOUT 30)
 
-add_executable(test_gui_settings
+stuttometer_add_test_dll(test_gui_settings
   tests/test_gui_settings.cpp
 )
 target_link_libraries(test_gui_settings PRIVATE stuttometer_core)
 stuttometer_apply_warnings(test_gui_settings)
-add_test(NAME test_gui_settings COMMAND test_gui_settings)
+add_test(NAME test_gui_settings COMMAND test_host $<TARGET_FILE:test_gui_settings>)
 set_tests_properties(test_gui_settings PROPERTIES TIMEOUT 30)
 
-add_executable(test_report_filtering
+stuttometer_add_test_dll(test_report_filtering
   tests/test_report_filtering.cpp
 )
 target_link_libraries(test_report_filtering PRIVATE stuttometer_core)
 stuttometer_apply_warnings(test_report_filtering)
-add_test(NAME test_report_filtering COMMAND test_report_filtering)
+add_test(NAME test_report_filtering COMMAND test_host $<TARGET_FILE:test_report_filtering>)
 set_tests_properties(test_report_filtering PROPERTIES TIMEOUT 30)
 
-add_executable(test_judder_episodes
+stuttometer_add_test_dll(test_judder_episodes
   tests/test_judder_episodes.cpp
 )
 target_link_libraries(test_judder_episodes PRIVATE stuttometer_core)
 stuttometer_apply_warnings(test_judder_episodes)
-add_test(NAME test_judder_episodes COMMAND test_judder_episodes)
+add_test(NAME test_judder_episodes COMMAND test_host $<TARGET_FILE:test_judder_episodes>)
 set_tests_properties(test_judder_episodes PROPERTIES TIMEOUT 30)
 
-add_executable(test_id_remapper
+stuttometer_add_test_dll(test_id_remapper
   tests/test_id_remapper.cpp
 )
 target_link_libraries(test_id_remapper PRIVATE stuttometer_core)
 stuttometer_apply_warnings(test_id_remapper)
-add_test(NAME test_id_remapper COMMAND test_id_remapper)
+add_test(NAME test_id_remapper COMMAND test_host $<TARGET_FILE:test_id_remapper>)
 set_tests_properties(test_id_remapper PROPERTIES TIMEOUT 30)
 
-add_executable(test_async_report_writer
+stuttometer_add_test_dll(test_async_report_writer
   tests/test_async_report_writer.cpp
 )
 target_link_libraries(test_async_report_writer PRIVATE stuttometer_core)
 stuttometer_apply_warnings(test_async_report_writer)
-add_test(NAME test_async_report_writer COMMAND test_async_report_writer)
+add_test(NAME test_async_report_writer COMMAND test_host $<TARGET_FILE:test_async_report_writer>)
 set_tests_properties(test_async_report_writer PROPERTIES TIMEOUT 30)
 
-add_executable(test_gui_helpers
+stuttometer_add_test_dll(test_gui_helpers
   tests/test_gui_helpers.cpp
   src/gui/sound_cues.cpp
   src/gui/theme.cpp
@@ -462,7 +483,7 @@ target_link_libraries(test_gui_helpers
     winmm
 )
 stuttometer_apply_warnings(test_gui_helpers)
-add_test(NAME test_gui_helpers COMMAND test_gui_helpers)
+add_test(NAME test_gui_helpers COMMAND test_host $<TARGET_FILE:test_gui_helpers>)
 set_tests_properties(test_gui_helpers PROPERTIES TIMEOUT 30)
 
 
@@ -471,13 +492,13 @@ set_tests_properties(test_gui_helpers PROPERTIES TIMEOUT 30)
 
 
 # 言語ファイルの検査(Stuttometer（勝手に！）日本語版 で追加した部分)
-add_executable(test_i18n
+stuttometer_add_test_dll(test_i18n
   tests/test_i18n.cpp
   tests/scenario_reports.cpp
 )
 target_link_libraries(test_i18n PRIVATE stuttometer_core)
 stuttometer_apply_warnings(test_i18n)
-add_test(NAME test_i18n COMMAND test_i18n)
+add_test(NAME test_i18n COMMAND test_host $<TARGET_FILE:test_i18n>)
 set_tests_properties(test_i18n PROPERTIES TIMEOUT 30)
 
 # 日本語版で足した部分と、変えた動きの検査
@@ -491,22 +512,23 @@ add_test(NAME test_edition COMMAND test_edition)
 set_tests_properties(test_edition PROPERTIES TIMEOUT 60)
 
 # 「AI 用にコピー」の文の検査(日本語版で追加)
-add_executable(test_ai_text
+stuttometer_add_test_dll(test_ai_text
   tests/test_ai_text.cpp
   tests/scenario_reports.cpp
 )
 target_link_libraries(test_ai_text PRIVATE stuttometer_core)
+target_compile_definitions(test_ai_text PRIVATE STUTTO_TEST_WMAIN)
 stuttometer_apply_warnings(test_ai_text)
-add_test(NAME test_ai_text COMMAND test_ai_text)
+add_test(NAME test_ai_text COMMAND test_host $<TARGET_FILE:test_ai_text>)
 set_tests_properties(test_ai_text PROPERTIES TIMEOUT 60)
 
 # 通信の遅延と中断の記録の検査(日本語版で追加)。本物の通信は使わない
-add_executable(test_network
+stuttometer_add_test_dll(test_network
   tests/test_network.cpp
 )
 target_link_libraries(test_network PRIVATE stuttometer_core)
 stuttometer_apply_warnings(test_network)
-add_test(NAME test_network COMMAND test_network)
+add_test(NAME test_network COMMAND test_host $<TARGET_FILE:test_network>)
 set_tests_properties(test_network PROPERTIES TIMEOUT 60)
 
 # 画面を測る道具(日本語版で追加)。窓を開くので ctest には登録しない。

@@ -290,13 +290,16 @@ Render-OsdToast -OutputPath "$assetsPath\osd_toast_audio_glitch.png" -Scale 2.0 
 Render-InGameContext -OutputPath "$assetsPath\osd_toast_ingame.png" -ToastImagePath "$assetsPath\osd_toast.png"
 
 # 6. Render C++ Visual Card via test_card_renderer with STUTTO_DUMP_CARD_DIR
-$cardTestExe = "$PSScriptRoot\..\build\Release\test_card_renderer.exe"
-if (-not (Test-Path $cardTestExe)) {
-    throw "Required executable not found: $cardTestExe. Build Release targets before running render_snapshots.ps1."
+$cardTestHost = "$PSScriptRoot\..\build\Release\test_host.exe"
+$cardTestDll = "$PSScriptRoot\..\build\Release\test_card_renderer.dll"
+foreach ($required in @($cardTestHost, $cardTestDll)) {
+    if (-not (Test-Path $required)) {
+        throw "Required file not found: $required. Build Release targets before running render_snapshots.ps1."
+    }
 }
 Write-Host "Rendering Visual Card via CardRenderer engine..." -ForegroundColor Cyan
 $env:STUTTO_DUMP_CARD_DIR = $assetsPath
-& $cardTestExe | Out-Null
+& $cardTestHost $cardTestDll | Out-Null
 if ($LASTEXITCODE -ne 0) {
     Remove-Item Env:\STUTTO_DUMP_CARD_DIR -ErrorAction SilentlyContinue
     throw "test_card_renderer failed during snapshot generation with exit code $LASTEXITCODE"
